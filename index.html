@@ -117,12 +117,9 @@ tr.act>td{background:#f7f9fc;text-align:left}
   <span id="proj"></span>
   <span class="sp"></span>
   <button id="b-sample">Load sample</button>
-  <button id="b-export">Export JSON</button>
-  <button id="b-import">Import JSON</button>
   <button id="b-print">Print order</button>
   <button id="b-printlay">Print layout</button>
   <span id="user"></span>
-  <input type="file" id="f-import" accept=".json,application/json" hidden>
 </header>
 <nav id="tabs"></nav>
 <main id="main"></main>
@@ -1506,7 +1503,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     u.textContent = '';
     if (m) u.append(h('span', { class: 'who' }, m.email, h('small', {}, isAdmin() ? 'admin' : 'logistics')), h('button', { onclick: async () => { await save(); CL.signOut(); } }, 'Sign out'));
     const ro = readOnly();
-    for (const id of ['b-sample', 'b-import']) { const b = document.getElementById(id); if (b) b.disabled = ro; }
+    for (const id of ['b-sample']) { const b = document.getElementById(id); if (b) b.disabled = ro; }
   }
 
   function renderTabs() {
@@ -1532,22 +1529,9 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   }
 
   function resetLayout() { for (const k in state.moves) delete state.moves[k]; state.applied = false; }
-  function download(name, text) {
-    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
-    document.body.append(a); a.click(); a.remove();
-  }
   function bind() {
     const $ = (id) => document.getElementById(id);
     $('b-sample').onclick = () => { if (readOnly()) return; if (confirm(curProject() ? 'Replace the data of the open project with the sample farm?' : 'Replace the current data with the sample farm?')) { state.inputs = Object.assign({}, window.__SAMPLE__); resetLayout(); update(false, true); } };
-    $('b-export').onclick = () => download(((state.inputs.customer || 'farm').toString().replace(/[^\w .-]+/g, '') || 'farm') + '.poultec.json',
-      JSON.stringify(Object.assign({ app: 'poultec-cable-calculator', version: '2.1' }, snapshot()), null, 2));
-    $('b-import').onclick = () => { if (!readOnly()) $('f-import').click(); };
-    $('f-import').onchange = (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader();
-      r.onload = () => { try { const o = JSON.parse(r.result); if (!o || typeof o !== 'object' || !o.inputs) throw new Error('bad'); if (curProject() && !confirm('Replace the data of the open project with the data of this file?')) return; adopt(o); update(false, true); } catch (x) { alert('This file is not a Poultec calculator file.'); } };
-      r.readAsText(f); e.target.value = '';
-    };
     $('b-print').onclick = () => { tab = 'order'; renderTabs(); renderMain(); window.print(); };
     $('b-printlay').onclick = () => {
       if (!(nz(state.inputs.length) > 0 && nz(state.inputs.width) > 0)) { alert('Enter the length and width of the house first.'); return; }
