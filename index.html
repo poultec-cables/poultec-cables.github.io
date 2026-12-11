@@ -1180,6 +1180,15 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   const deleteComment = async (cid) => ok(await sb.from('comments').delete().eq('id', cid));
   async function getRules() { return ok(await sb.from('rules').select('settings,meta,updated_at').eq('id', 1).single()); }
   async function saveSettings(settings) { return ok(await sb.from('rules').update({ settings, updated_at: new Date().toISOString(), updated_by: me.id }).eq('id', 1)); }
+  // users (admin): list, change role or name, invite by email (server function)
+  const listUsers = async () => ok(await sb.from('profiles').select('id,email,full_name,role,created_at').order('email'));
+  const updateUser = async (id, f) => ok(await sb.from('profiles').update(f).eq('id', id));
+  async function inviteUser(email, role, name) {
+    const { data, error } = await sb.functions.invoke('users', { body: { email, role, name } });
+    if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (_) { /* keep */ } throw new Error(m); }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
   async function getLists() { const r = ok(await sb.from('lists').select('data').eq('id', 1).maybeSingle()); return (r && r.data) || {}; }
   async function saveLists(data) { return ok(await sb.from('lists').update({ data }).eq('id', 1)); }
 
@@ -1187,7 +1196,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     start, signOut, calc,
     me: () => me, isAdmin: () => !!me && me.role === 'admin', who: (id) => people[id] || 'someone',
     loadAll, addCustomer, updateCustomer, deleteCustomer, addProject, updateProject, deleteProject, getProject,
-    historyOf, commentsOf, addComment, deleteComment, getRules, saveSettings, getLists, saveLists,
+    listUsers, updateUser, inviteUser, historyOf, commentsOf, addComment, deleteComment, getRules, saveSettings, getLists, saveLists,
   };
 })();
 </script>
@@ -1523,6 +1532,53 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return wrap;
   }
 
+  // ------------------------------------------------------------------ users (admin only)
+  const ROLES = [['logistics', 'Logistics'], ['sales', 'Sales'], ['ceo', 'CEO'], ['technician', 'Technician']];
+  const roleLabel = (r) => (r === 'admin' ? 'Admin' : (ROLES.find((x) => x[0] === r) || [r, r])[1]);
+  function usersView() {
+    const wrap = h('div', { style: 'max-width:900px;margin:0 auto' });
+    wrap.append(h('h2', { style: 'margin:0 0 12px;color:var(--navy)' }, 'Users'));
+    const em = h('input', { class: 'in', type: 'email', placeholder: 'Email', style: 'text-align:left;background:#fff' });
+    const nm = h('input', { class: 'in', type: 'text', placeholder: 'Name (optional)', style: 'text-align:left;background:#fff' });
+    const rl = h('select', { class: 'in', style: 'background:#fff' }, ROLES.map(([v, l]) => h('option', { value: v }, l)));
+    const msg = h('div', { class: 'hint' });
+    const list = h('div', { class: 'hint' }, 'Loading...');
+    async function load() {
+      try {
+        const us = await CL.listUsers();
+        list.textContent = '';
+        const tb = h('table', {}, h('tr', {}, ['Email', 'Name', 'Role', 'Since'].map((x, i) => h('th', { class: i < 2 ? 'l' : '' }, x))));
+        for (const u of us) {
+          let roleCell;
+          if (u.role === 'admin') roleCell = h('b', {}, 'Admin');
+          else {
+            roleCell = h('select', { class: 'in', style: 'background:#fff;padding:2px' }, ROLES.map(([v, l]) => h('option', { value: v }, l)));
+            roleCell.value = u.role;
+            roleCell.addEventListener('change', async () => { try { await CL.updateUser(u.id, { role: roleCell.value }); msg.textContent = u.email + ' is now ' + roleLabel(roleCell.value) + '.'; } catch (e) { roleCell.value = u.role; fail(e); } });
+          }
+          const name = h('input', { class: 'in', type: 'text', value: u.full_name || '', placeholder: '-', style: 'text-align:left;background:#fff' });
+          name.addEventListener('change', async () => { try { await CL.updateUser(u.id, { full_name: name.value.trim() || null }); } catch (e) { fail(e); } });
+          tb.append(h('tr', {}, h('td', { class: 'l' }, u.email), h('td', { class: 'l' }, u.role === 'admin' ? (u.full_name || '-') : name), h('td', {}, roleCell), h('td', {}, new Date(u.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))));
+        }
+        list.append(h('div', { class: 'tbl' }, tb));
+      } catch (e) { list.textContent = 'Could not load the users: ' + errText(e); }
+    }
+    const btn = h('button', { class: 'pbtn', onclick: async () => {
+      const e = em.value.trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { em.classList.add('bad'); return; }
+      em.classList.remove('bad'); btn.disabled = true; msg.textContent = 'Sending the invitation...';
+      try { await CL.inviteUser(e, rl.value, nm.value.trim()); msg.textContent = 'Invitation sent to ' + e + ' as ' + roleLabel(rl.value) + '. They open the email, choose a password and sign in.'; em.value = ''; nm.value = ''; load(); }
+      catch (x) { msg.textContent = 'Not sent: ' + errText(x); }
+      btn.disabled = false;
+    } }, 'Send invitation');
+    wrap.append(h('div', { class: 'card' }, h('div', { class: 'body' }, h('b', {}, 'Invite a user'),
+      h('div', { style: 'display:grid;grid-template-columns:2fr 1.5fr 1fr auto;gap:8px;margin-top:8px' }, em, nm, rl, btn), msg,
+      h('div', { class: 'hint', style: 'margin-top:6px' }, 'All roles except Admin have the same rights: they enter inputs, use the layout, see the order and write comments. They cannot change the rules or settings, approve, lock or delete. The free plan sends only a few emails per hour.'))));
+    wrap.append(h('div', { class: 'card' }, h('div', { class: 'body' }, list)));
+    load();
+    return wrap;
+  }
+
   // ------------------------------------------------------------------ shell
   let formNode = null;
   function banner(text, cls) { return h('div', { class: 'hint noprint banner ' + (cls || '') }, text); }
@@ -1531,9 +1587,10 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     main.textContent = '';
     greyRules.length = 0;
     if (tab === 'set' && !isAdmin()) tab = 'dash';
-    if (tab === 'calc' && !isAdmin()) tab = 'dash';
+    if ((tab === 'calc' || tab === 'users') && !isAdmin()) tab = 'dash';
     const p = curProject();
-    if (tab !== 'projects' && !p) main.append(banner(h('span', {}, 'This work is not saved in a project. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('projects'); } }, 'Open Projects'), ' to save it under a customer.')));
+    const workTab = tab !== 'projects' && tab !== 'users' && tab !== 'set';
+    if (workTab && !p) main.append(banner(h('span', {}, 'This work is not saved in a project. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('projects'); } }, 'Open Projects'), ' to save it under a customer.')));
     if (tab !== 'projects' && p && readOnly()) main.append(banner(p.status === 'Approved' ? 'This project is approved by the admin. It is read-only.' : 'This project is locked by the admin. It is read-only.', 'lockb'));
     if (calcFailed && tab !== 'projects' && tab !== 'set') main.append(banner(result.status, 'errb'));
     if (tab === 'dash') {
@@ -1546,6 +1603,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     else if (tab === 'layout') { const root = h('div'); main.append(root); window.LayoutView.mount(root, layoutCtx); window.LayoutView.refreshApplied();
     } else if (tab === 'order') main.append(orderTable());
     else if (tab === 'calc') main.append(cableCalc());
+    else if (tab === 'users') main.append(usersView());
     else main.append(settingsView());
   }
 
@@ -1702,7 +1760,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     if (p) el.append(h('span', { class: 'chip2' }, (c ? c.name + '  /  ' : '') + p.name), h('span', { id: 'saved', class: 'saved' }), h('button', { class: 'xbtn', title: 'Close the project', onclick: closeProject }, 'Close'));
     const u = document.getElementById('user'), m = CL.me();
     u.textContent = '';
-    if (m) u.append(h('span', { class: 'who' }, m.email, h('small', {}, isAdmin() ? 'admin' : 'logistics')), h('button', { onclick: async () => { await save(); CL.signOut(); } }, 'Sign out'));
+    if (m) u.append(h('span', { class: 'who' }, m.email, h('small', {}, roleLabel(m.role))), h('button', { onclick: async () => { await save(); CL.signOut(); } }, 'Sign out'));
     const ro = readOnly();
     for (const id of ['b-sample', 'b-offer']) { const b = document.getElementById(id); if (b) b.disabled = ro; }
   }
@@ -1711,7 +1769,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     const nav = document.getElementById('tabs');
     nav.textContent = '';
     const tabs = [['projects', 'Projects'], ['dash', 'Dashboard'], ['layout', 'Layout'], ['order', 'Order']];
-    if (isAdmin()) tabs.push(['calc', 'Cable calc'], ['set', 'Settings']);
+    if (isAdmin()) tabs.push(['calc', 'Cable calc'], ['set', 'Settings'], ['users', 'Users']);
     for (const [id, label] of tabs)
       nav.append(h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; renderTabs(); renderMain(); } }, label));
   }
