@@ -1614,6 +1614,12 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   function emptyData(customerName) {
     return { inputs: customerName ? { customer: customerName } : {}, packs: {}, layout: { moves: {}, applied: false, opt: { hw: 10, rec: 30 } } };
   }
+  const linkOf = (p) => location.origin + location.pathname + '?p=' + p.id;
+  async function copyLink(p, btn) {
+    const url = linkOf(p);
+    try { await navigator.clipboard.writeText(url); const t = btn.textContent; btn.textContent = 'Link copied'; setTimeout(() => { btn.textContent = t; }, 1600); }
+    catch (e) { prompt('Copy this link', url); }
+  }
   function go(newTab) { tab = newTab; renderTabs(); renderMain(); renderHeader(); }
   function fail(e) { alert(errText(e)); }
   async function openProject(id) {
@@ -1692,6 +1698,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
         const act = h('tr', { class: 'act', hidden: '' }, h('td', { colspan: '5' }));
         const tools = [h('button', { class: 'pbtn', onclick: () => openProject(p.id) }, 'Open'), ' ',
           h('button', { class: 'pbtn2', onclick: () => toggleActivity(p, act) }, 'Activity'), ' ',
+          h('button', { class: 'pbtn2', onclick: (e) => copyLink(p, e.currentTarget) }, 'Copy link'), ' ',
           h('button', { class: 'pbtn2', onclick: async () => { const n = prompt('Name of the copy', p.name + ' copy'); if (n && n.trim()) { try { await save(); await addProject(c.id, n, p.type, JSON.parse(JSON.stringify(p.data || emptyData(c.name)))); renderMain(); } catch (e) { fail(e); } } } }, 'Duplicate')];
         if (!frozen) tools.push(' ', h('button', { class: 'pbtn2', onclick: async () => { const n = prompt('New project name', p.name); if (n && n.trim()) { try { Object.assign(p, await CL.updateProject(p.id, { name: n.trim() })); renderMain(); renderHeader(); } catch (e) { fail(e); } } } }, 'Rename'));
         if (isAdmin()) {
@@ -1759,7 +1766,9 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     document.getElementById('title').textContent = 'Cable Calculator ' + (p ? typeLabel(p.type) : 'Broiler');
     const el = document.getElementById('proj');
     el.textContent = '';
-    if (p) el.append(h('span', { class: 'chip2' }, (c ? c.name + '  /  ' : '') + p.name), h('span', { id: 'saved', class: 'saved' }), h('button', { class: 'xbtn', title: 'Close the project', onclick: closeProject }, 'Close'));
+    if (p) el.append(h('span', { class: 'chip2' }, (c ? c.name + '  /  ' : '') + p.name), h('span', { id: 'saved', class: 'saved' }),
+      h('button', { class: 'xbtn', title: 'Copy a link to this project', onclick: (e) => copyLink(p, e.currentTarget) }, 'Copy link'),
+      h('button', { class: 'xbtn', title: 'Close the project', onclick: closeProject }, 'Close'));
     const u = document.getElementById('user'), m = CL.me();
     u.textContent = '';
     if (m) u.append(h('span', { class: 'who' }, m.email, h('small', {}, roleLabel(m.role))), h('button', { onclick: async () => { await save(); CL.signOut(); } }, 'Sign out'));
@@ -1872,6 +1881,8 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     try { const l = await CL.getLists(); for (const k of ['brands', 'lamps']) if (Array.isArray(l[k]) && l[k].length) state.lists[k] = l[k].map(String); } catch (e) { /* keep the default lists */ }
     await reload();
     let last = null; try { last = localStorage.getItem(LAST); } catch (e) { /* ignore */ }
+    const want = new URLSearchParams(location.search).get('p');
+    if (want) { history.replaceState(null, '', location.pathname); if (store.projects.some((p) => p.id === want)) last = want; else alert('This project link is not valid any more (the project may have been deleted).'); }
     renderTabs(); renderHeader();
     if (last && store.projects.some((p) => p.id === last)) { await openProject(last); return; }
     loadScratch();
