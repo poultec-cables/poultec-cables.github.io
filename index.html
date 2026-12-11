@@ -100,6 +100,11 @@ tr.act>td{background:#f7f9fc;text-align:left}
 .cmt small{color:#5d6879;display:block}.cmt a{font-size:11px;color:#b3261e}
 @media (max-width:760px){.activity{grid-template-columns:1fr}}
 @media print{#user,.saved{display:none}}
+.in.auto{background:#e3f1ff;border-color:#7fb2e5}
+.modal{position:fixed;inset:0;background:rgba(20,30,50,.45);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
+.mbox{background:#fff;border-radius:12px;padding:20px 22px;max-width:760px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.mbox table{width:100%}
+.banner.offerb{background:#e3f1ff;border-color:#7fb2e5;color:#1f3864}
 
 #layout{--paper:#f4f2ec;--card:#fffefb;--ink:#1d2430;--muted:#5d6675;--line:#d6d2c6;--accent:#0f5f73;--accent-ink:#fff;--floor:#ece8dc;--wall:#2b3340;--tray:#c9c4b4;--ok:#2e7d32;--warn:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
 #layout .leg .row{border-top:0;grid-template-columns:44px 1fr auto}
@@ -116,7 +121,9 @@ tr.act>td{background:#f7f9fc;text-align:left}
   <h1><span id="title">Cable Calculator Broiler</span> <span class="pill" style="color:#c8d4ee">v2.1</span></h1>
   <span id="proj"></span>
   <span class="sp"></span>
+  <button id="b-offer">Read offer (PDF)</button>
   <button id="b-sample">Load sample</button>
+  <input type="file" id="f-offer" accept="application/pdf,.pdf" hidden>
   <button id="b-print">Print order</button>
   <button id="b-printlay">Print layout</button>
   <span id="user"></span>
@@ -490,6 +497,195 @@ function rowsFor(result){
     return {s:r.system,i:r.item,c,C:r.qty,D:r.dist,E:r.type}});
 }
 return {build,model,applyMoves,rowsFor,geoLen,CABLES,STYLE,SYS,REFP,OUT_M};
+});
+</script>
+<script>/* Reads a Poultec offer (PDF text, English or French) and fills the calculator inputs it can find.
+   The offer stays in the browser: only the inputs found are used.
+   readOffer(lines, fileName) -> { inputs, found: [{k, v, from}], missing: [labels], notes: [text] } */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.PoultecOffer = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // text lines of a PDF (pdf.js): items with the same height on the page make one line
+  async function pdfLines(pdfjs, data) {
+    const doc = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+    const out = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = it.transform[5], x = it.transform[4];
+        let r = rows.find((q) => Math.abs(q.y - y) < 2.5);
+        if (!r) { r = { y, parts: [] }; rows.push(r); }
+        r.parts.push({ x, s: it.str });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const r of rows) out.push(r.parts.sort((a, b) => a.x - b.x).map((q) => q.s).join(' ').replace(/\s+/g, ' ').trim());
+      out.push('<<PAGE ' + (p + 1) + '>>');
+    }
+    return out;
+  }
+
+  const num = (s) => Number(String(s).replace(/,(\d{3})\b/g, '$1').replace(',', '.'));
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  function readOffer(lines, fileName) {
+    const L = lines.map((s) => s.trim()).filter((s) => s);
+    const N = L.map(norm);
+    const all = N.join('\n');
+    const inputs = {}, found = [], notes = [];
+    const set = (k, v, from) => { if (v === undefined || v === null || v === '' || (typeof v === 'number' && !isFinite(v))) return; inputs[k] = v; found.push({ k, v, from }); };
+
+    // item lines: CODE  description ...  quantity   (the amount is on the "Sum" line)
+    const items = [];
+    N.forEach((s, i) => {
+      const m = s.match(/^(po[a-z0-9]{3,})\s+(.*?)\s+(\d+(?:[.,]\d+)?)$/);
+      if (m) items.push({ code: m[1].toUpperCase(), d: m[2], q: num(m[3]), raw: L[i] });
+      else { const m2 = s.match(/^(po[a-z0-9]{3,})\s+(\d+(?:[.,]\d+)?)$/); if (m2) items.push({ code: m2[1].toUpperCase(), d: '', q: num(m2[2]), raw: L[i] }); }
+    });
+    const sumQ = (f) => items.filter(f).reduce((a, it) => a + it.q, 0);
+    const maxQ = (f) => items.filter(f).reduce((a, it) => Math.max(a, it.q), 0);
+    const line = (re) => { for (const s of N) { const m = s.match(re); if (m) return m; } return null; };
+
+    // ---------------------------------------------------------------- project
+    // cover page: customer, then country, then the title line with the house size
+    const page1 = N.slice(0, Math.max(0, N.indexOf('<<page 2>>')));
+    const it = page1.findIndex((s) => /\d+(?:[.,]\d+)?\s*x\s*\d+(?:[.,]\d+)?(?:\s*x\s*[\d.,]+)?\s*m\b/.test(s));
+    if (it >= 2) {
+      const c = L[it - 2], k = L[it - 1];
+      if (!/poultec|technology/i.test(c)) set('customer', c, 'cover page');
+      if (!/\d|poultec/i.test(k) && k.length < 40) set('address', k.charAt(0) + k.slice(1).toLowerCase(), 'cover page');
+    }
+    if (fileName) set('offer', fileName.replace(/\.pdf$/i, '').replace(/^[0-9a-f]{8}-/, ''), 'file name');
+
+    // ---------------------------------------------------------------- house
+    let m = line(/^(?:longueur|longeur|length)\s*:?\s*([\d.,]+)\s*m\b/);
+    const title = line(/(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)(?:\s*x\s*(\d+(?:[.,]\d+)?))?\s*m\b/);
+    if (m) set('length', num(m[1]), 'house dimensions'); else if (title) set('length', num(title[1]), 'offer title');
+    m = line(/^(?:largeur|width)\s*:?\s*([\d.,]+)\s*m\b/);
+    if (m) set('width', num(m[1]), 'house dimensions'); else if (title) set('width', num(title[2]), 'offer title');
+    m = line(/(?:height\s*\/\s*side|hauteur\s*\/\s*murs)\s*:?\s*([\d.,]+)\s*m/);
+    if (m) set('eave', num(m[1]), 'house dimensions');
+    else {   // French offers: the wall height value sits on its own line after the width
+      const iw = N.findIndex((s) => /^(?:largeur|width)\s*:/.test(s));
+      if (iw >= 0) for (let j = iw + 1; j < Math.min(iw + 4, N.length); j++) { const h = N[j].match(/^([\d.,]+)\s*m$/); if (h) { set('eave', num(h[1]), 'house dimensions'); break; } }
+      if (inputs.eave === undefined && title && title[3]) set('eave', num(title[3]), 'offer title');
+    }
+    m = line(/(?:number of houses|n[uo]mbre de b[a]timents)\s*:?\s*(\d+)/);
+    let houses = m ? num(m[1]) : 0;
+    if (!houses) { const t = line(/^(\d+)\s+(?:batiments?|broiler|houses?|b.timent)/); if (t) houses = num(t[1]); }
+    if (houses) { set('sites', 1, 'one site (check)'); set('site_houses', houses, 'number of houses'); notes.push('All ' + houses + ' house(s) are put on one site. Change it if the farm has more than one site.'); }
+
+    // ---------------------------------------------------------------- controller
+    const ctrl = items.find((it) => /sirius|orion|fortica|antares/.test(it.d) && /computer|ordinateur/.test(it.d));
+    const ctext = ctrl ? ctrl.d : all;
+    if (/sirius/.test(ctext)) set('mgmt', 'Sirius', 'climate computer');
+    else if (/antares/.test(ctext)) set('mgmt', 'Antares', 'climate computer');
+    else if (/orion|fortica/.test(ctext)) set('mgmt', 'Orion/Fortica', 'climate computer');
+
+    // ---------------------------------------------------------------- ventilation
+    const isFan = (it) => /\bpt\s?\d{2}[a-z]?\b/.test(it.d) && /(exhaust|evacuation|extracteur|ventilateur|entilateur|fan)/.test(it.d);
+    const fans = sumQ(isFan);
+    if (fans) set('vent_fans', fans, 'exhaust fans');
+    const ms = items.filter((it) => /6e92q|multi.?speed|fan 92 cm|\bv6[de]\b/.test(it.d) && !/shutter|grill|grille|protection/.test(it.d));
+    if (ms.length) {
+      set('wall_n', ms.reduce((a, it) => a + it.q, 0), 'multi-speed fans');
+      const d = ms[0].d;
+      if (/v6d|3.?ph|400 ?v|380 ?v|three/.test(d)) set('wall_type', 'V6D-3PH', 'multi-speed fan motor');
+      else if (/v6e|1.?ph|230 ?v|single/.test(d)) set('wall_type', 'V6E-1PH', 'multi-speed fan motor');
+      notes.push('Multi-speed fans: check the type (V6E single phase or V6D three phase).');
+    }
+    const rec = sumQ((it) => /recirculation|\bedc\s?\d/.test(it.d));
+    if (rec) { set('rec_type', 'Per Fan', 'recirculation fans'); set('rec_fans', rec, 'recirculation fans'); }
+
+    // ---------------------------------------------------------------- heaters
+    const gas = sumQ((it) => /(canon|hot air|heater|chauffage).*(gas|gaz|diesel)|hhb\s?\d+/.test(it.d) && !/tuyau|valve|filtre|filter|hose/.test(it.d));
+    const water = sumQ((it) => /water heater|agro sp|chauffe.?eau/.test(it.d) && !/diffuser/.test(it.d));
+    const ir = sumQ((it) => /infra|\bir\b.*heater|radiant/.test(it.d));
+    if (gas) { set('heat_type', 'DF', 'gas hot-air heaters'); set('heat_n', gas, 'gas hot-air heaters'); }
+    else if (ir) { set('heat_type', 'IR', 'infrared heaters'); set('heat_n', ir, 'infrared heaters'); notes.push('IR heaters: enter the number of zones.'); }
+    else if (water) { set('heat_n', water, 'water heaters'); notes.push('Water heaters found (' + water + '): choose the heater type by hand.'); }
+
+    // ---------------------------------------------------------------- cooling
+    let pumps = sumQ((it) => /(pompe|pump|supply unit|unite d.?a?pprovisionnement)/.test(it.d) && !/protection|water supply|approvisionnement en eau|3\/4/.test(it.d));
+    if (!pumps) { const p = line(/^pompe\s.*\s(\d+)$/) || line(/^pump\s.*\s(\d+)$/); if (p) pumps = num(p[1]); }
+    if (pumps) {
+      pumps = Math.min(8, pumps);
+      set('pumps_n', pumps, 'cooling pad pumps');
+      const pl = line(/(\d+)\s*(?:unites?|batteries),?\s*(?:chacune|each is|each)\s*(\d+(?:[.,]\d+)?)\s*m/);
+      if (pl) for (let i = 1; i <= pumps; i++) set('pump_' + i + '_1', num(pl[2]), 'cooling pad length');
+      notes.push('Cooling: enter the distance of each pump from the house start.');
+    }
+
+    // ---------------------------------------------------------------- winches and shutters
+    const wl = line(/(?:motor winch|treuils? motor|multiwinch|smartwinch|smart winch)[^\d]*?(\d+)$/);
+    if (wl && !/rack/.test(wl[0])) {
+      const n = Math.min(4, num(wl[1]));
+      const type = /multi|smart/.test(wl[0]) ? 'Smart Winch' : (/ridder/.test(wl[0]) ? 'Ridder' : 'Smart Winch');
+      set('winch_n', n, 'air inlet winches');
+      for (let i = 1; i <= n; i++) set('winch_' + i + '_0', type, 'air inlet winches');
+    }
+    const rp = line(/(?:treuil rack|rack (?:and|et|&) pinion)[^\d]*?(\d+)$/);
+    if (rp) {
+      const n = Math.min(4, num(rp[1]));
+      set('tunl_n', n, 'rack and pinion winches');
+      for (let i = 1; i <= n; i++) set('tunl_' + i + '_0', 'Rack & pinion', 'rack and pinion winches');
+    }
+    if (inputs.winch_n || inputs.tunl_n) notes.push('Winches: enter the distance of each winch from the house start.');
+    let sh = maxQ((it) => /shutter|volet/.test(it.d) && !/fan|ventilateur|92|hvk/.test(it.d));
+    if (!sh) { const s = line(/shutters? for summer inlets\s+(\d+)$/); if (s) sh = num(s[1]); }
+    if (sh) { set('sh_total', sh, 'shutters'); notes.push('Shutters: split them in groups and enter the distances.'); }
+
+    // ---------------------------------------------------------------- sensors
+    const per = (q) => (houses > 1 ? Math.ceil(q / houses) : q);
+    const temp = maxQ((it) => /pt1000(?!-bu)|ptc.*temp|temperature sensor for|capteur de temperature pour|capteur de temperatures/.test(it.d) && !/exterieur|outside|-bu/.test(it.d));
+    if (temp) set('s_temp', temp, 'temperature sensors');
+    const otemp = maxQ((it) => /pt1000-bu|outside temp|temperature exterieur|temperature externe/.test(it.d));
+    if (otemp) set('s_otemp', otemp, 'outside temperature sensor');
+    const hum = maxQ((it) => /humidity|humidite|rv-a/.test(it.d) && !/outside|exterieur/.test(it.d));
+    if (hum) set('s_hum', hum, 'humidity sensors');
+    const prs = maxQ((it) => /dr-st-i\b|negative pressure|pression negative/.test(it.d) && !/dr-st-set|connection|connexion/.test(it.d));
+    if (prs) set('s_press', prs, 'negative pressure sensor');
+    const co = maxQ((it) => /\bco2?\b.*(sensor|capteur)|(sensor|capteur).*\bco2?\b/.test(it.d));
+    if (co) set('s_co', co, 'CO sensors');
+    const nh3 = maxQ((it) => /ammonia|ammoniac|nh3/.test(it.d));
+    if (nh3) set('s_nh3', nh3, 'ammonia sensors');
+    const bird = maxQ((it) => /(balance|scale|weighing).*(poulet|bird|broiler)|(poulet|bird).*(balance|scale)/.test(it.d) || it.code === 'POH0076');
+    if (bird) set('s_bird', bird, 'bird weighing');
+    if (/silo weighing system|systeme de pesage du silo/.test(all)) set('s_silo', 1, 'silo weighing');
+    const t52 = maxQ((it) => /t-52|t52/.test(it.d));
+    if (t52) set('s_t52', per(t52), 'T52 alarm thermostat');
+
+    // ---------------------------------------------------------------- feeding, lighting, water, alarm
+    let ctx = '';
+    for (const s of N) {
+      if (/alimentation par|pan feeding|feeding system|chain feeding/.test(s)) ctx = 'feed';
+      else if (/abreuvoir|drinking/.test(s)) ctx = 'drink';
+      else if (/systeme d.?eclairage|lighting system/.test(s)) ctx = 'light';
+      const ln = s.match(/^(?:nombre de lignes|number of lines)\s*:?\s*(\d+)/);
+      if (ln && ctx === 'feed' && inputs.feed_lines === undefined) set('feed_lines', num(ln[1]), 'feeding lines');
+      if (ln && ctx === 'light' && inputs.light_lines === undefined) set('light_lines', num(ln[1]), 'lighting lines');
+    }
+    if (/cross auger|transporteur spirale/.test(all)) set('feed_aug', 1, 'cross auger');
+    if (/ilu.?max/.test(all)) set('light_type', 'ILU-Max', 'lamps');
+    else if (/\bpica\b/.test(all)) set('light_type', 'Pica', 'lamps');
+    else if (/ara e27/.test(all)) set('light_type', 'ARA E27 LED', 'lamps');
+    else if (/led tube|hontech/.test(all)) set('light_type', 'Hontech LED tube', 'lamps');
+    if (items.some((it) => it.code === 'POLD0169') || /connection for water meter|connexion a l.?ordinateur/.test(all)) set('wm', 'Yes', 'water meter with computer connection');
+    else if (/sans compteur/.test(all)) set('wm', 'No', 'no water meter');
+    if (/aca-10|alarme principale|master alarm/.test(all)) set('aca_flash', /flash|girofar|revolving/.test(all) ? 'Yes' : 'No', 'alarm system');
+
+    const labels = { panel: 'Distance from the control panel to the house start', vent_type: 'Ventilation: type of entry (Per Group or Per Fan) and the groups',
+      feed_pos: 'Feeding: control position (Built-in or Back-side)', wm_dist: 'Distance to the water meter', aca_mid: 'Alarm and COM cable distances', trays: 'Cable trays (Yes or No)' };
+    const missing = Object.keys(labels).filter((k) => inputs[k] === undefined && !(k === 'wm_dist' && inputs.wm !== 'Yes')).map((k) => labels[k]);
+    return { inputs, found, missing, notes };
+  }
+
+  return { pdfLines, readOffer };
 });
 </script>
 <script>/* Layout tab of the dashboard: the house from above, drag items, cable lengths change with them.
@@ -1002,7 +1198,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   const LAST = 'poultec.lastproject.v2';       // last open project id
   const eq = SC.eq;
 
-  const state = { inputs: {}, packs: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, opt: { hw: 10, rec: 30 } };
+  const state = { inputs: {}, auto: {}, offerFile: '', packs: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, opt: { hw: 10, rec: 30 } };
   let movedCount = 0;
   let tab = 'projects';
   const greyRules = [];   // {el, off(v)}
@@ -1104,12 +1300,14 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return saving;
   }
   function snapshot() {
-    return { inputs: state.inputs, packs: state.packs, layout: { moves: state.moves, applied: state.applied, opt: state.opt } };
+    return { inputs: state.inputs, packs: state.packs, auto: Object.keys(state.auto), offerFile: state.offerFile, layout: { moves: state.moves, applied: state.applied, opt: state.opt } };
   }
   function adopt(s) {
     state.inputs = {}; state.packs = {};
     for (const k in (s.inputs || {})) { const v = s.inputs[k]; if (typeof v === 'number' || typeof v === 'string') state.inputs[k] = v; }
     for (const k in (s.packs || {})) if (C.CABLES.includes(k) && Number(s.packs[k]) > 0) state.packs[k] = Number(s.packs[k]);
+    state.auto = {}; (Array.isArray(s.auto) ? s.auto : []).forEach((k) => { if (typeof k === 'string') state.auto[k] = true; });
+    state.offerFile = typeof s.offerFile === 'string' ? s.offerFile : '';
     for (const k in state.moves) delete state.moves[k];
     const ly = s.layout || {};
     for (const k in (ly.moves || {})) { const m = ly.moves[k]; if (m && isFinite(Number(m.x)) && isFinite(Number(m.y)) && /^[a-z]+:[A-Z-]+\d*$/.test(k)) state.moves[k] = { x: Number(m.x), y: Number(m.y) }; }
@@ -1144,6 +1342,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
       if (raw === '') delete state.inputs[key];
       else if (f.kind === 'int' || f.kind === 'num') { const t = Number(raw); if (isFinite(t)) state.inputs[key] = t; }
       else state.inputs[key] = raw;
+      delete state.auto[key];
       update();
     });
     fieldEls[key] = { el, f, off };
@@ -1190,6 +1389,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
       const val = v[k];
       const bad = !!(!isOff && (!validOf(f, val) || (f.req && (val === undefined || val === ""))));
       el.classList.toggle('bad', bad);
+      el.classList.toggle('auto', !bad && !isOff && !!state.auto[k]);
       if (document.activeElement !== el) el.value = val === undefined ? '' : val;
     }
     const th = document.getElementById('total-houses');
@@ -1338,6 +1538,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     if (calcFailed && tab !== 'projects' && tab !== 'set') main.append(banner(result.status, 'errb'));
     if (tab === 'dash') {
       formNode = buildForm();
+      if (state.offerFile && Object.keys(state.auto).length) formNode.prepend(h('div', { class: 'hint banner offerb' }, 'Blue fields were read from the offer ', h('b', {}, state.offerFile), '. Check them, and fill the red and empty ones by hand.'));
       const side = h('div', { id: 'side' }, summary());
       main.append(h('div', { class: 'dash' }, formNode, side));
       refreshGrey();
@@ -1503,7 +1704,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     u.textContent = '';
     if (m) u.append(h('span', { class: 'who' }, m.email, h('small', {}, isAdmin() ? 'admin' : 'logistics')), h('button', { onclick: async () => { await save(); CL.signOut(); } }, 'Sign out'));
     const ro = readOnly();
-    for (const id of ['b-sample']) { const b = document.getElementById(id); if (b) b.disabled = ro; }
+    for (const id of ['b-sample', 'b-offer']) { const b = document.getElementById(id); if (b) b.disabled = ro; }
   }
 
   function renderTabs() {
@@ -1529,9 +1730,73 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   }
 
   function resetLayout() { for (const k in state.moves) delete state.moves[k]; state.applied = false; }
+  // ------------------------------------------------------------------ read a Poultec offer (PDF) and fill the inputs
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/';
+  let pdfjsLib = null;
+  async function loadPdfjs() {
+    if (pdfjsLib) return pdfjsLib;
+    const base = window.__PDFJS_BASE || PDFJS;
+    pdfjsLib = await import(base + 'pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+    return pdfjsLib;
+  }
+  function labelOf(k) {
+    for (const sec of SC.sections) {
+      for (const f of sec.fields) if (f.k === k) return (sec.id === 'project' || sec.id === 'farm' ? '' : sec.title + ': ') + f.label;
+      for (const t of sec.tables || []) { const m = k.match(new RegExp('^' + t.key + '_(\\d+)_(\\d+)$')); if (m) return t.label(+m[1]) + ' - ' + t.cols[+m[2]].h; }
+    }
+    return k;
+  }
+  function modal(content) {
+    const bg = h('div', { class: 'modal' }, h('div', { class: 'mbox' }, content));
+    document.body.append(bg); return () => bg.remove();
+  }
+  async function readOfferFile(file) {
+    if (readOnly()) return;
+    const close = modal(h('p', {}, 'Reading the offer ', h('b', {}, file.name), '...'));
+    let r;
+    try {
+      const lib = await loadPdfjs();
+      const lines = await window.PoultecOffer.pdfLines(lib, new Uint8Array(await file.arrayBuffer()));
+      r = window.PoultecOffer.readOffer(lines, file.name);
+    } catch (e) { close(); alert('Could not read this PDF: ' + errText(e)); return; }
+    close();
+    if (!r.found.length) { alert('Nothing was found in this file. Is it a Poultec offer (PDF made from the offer template, not a scan)?'); return; }
+    const p = curProject();
+    const mk = h('input', { type: 'checkbox', checked: '' });
+    const rows = r.found.map((x) => h('tr', {}, h('td', { class: 'l' }, labelOf(x.k)), h('td', {}, h('b', {}, String(x.v))),
+      h('td', { class: 'l', style: 'color:var(--mut)' }, x.from), h('td', { class: 'l' }, state.inputs[x.k] !== undefined && String(state.inputs[x.k]) !== String(x.v) ? h('span', { class: 'warn' }, 'was ' + state.inputs[x.k]) : '')));
+    const done = modal(h('div', {},
+      h('h3', { style: 'margin:0 0 6px;color:var(--navy)' }, 'Read from the offer'),
+      h('div', { class: 'hint' }, file.name),
+      h('div', { class: 'tbl', style: 'max-height:42vh;overflow:auto;margin:10px 0' }, h('table', {}, h('tr', {}, h('th', { class: 'l' }, 'Input'), h('th', {}, 'Value'), h('th', { class: 'l' }, 'Found in'), h('th')), rows)),
+      r.missing.length ? h('div', { class: 'hint' }, h('b', {}, 'Not in the offer - fill in by hand: '), r.missing.join('; ') + '.') : null,
+      r.notes.length ? h('ul', { class: 'hint', style: 'margin:6px 0' }, r.notes.map((n) => h('li', {}, n))) : null,
+      !p && r.inputs.customer ? h('label', { style: 'display:block;margin:8px 0' }, mk, ' Create the customer and a new project for this offer') : null,
+      h('div', { style: 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px' },
+        h('button', { class: 'pbtn2', onclick: () => done() }, 'Cancel'),
+        h('button', { class: 'pbtn', onclick: async () => {
+          done();
+          try {
+            if (!curProject() && r.inputs.customer && mk.checked) {
+              let c = store.customers.find((x) => x.name.toLowerCase() === r.inputs.customer.toLowerCase());
+              if (!c) { c = await CL.addCustomer({ name: r.inputs.customer, country: r.inputs.address || '' }); store.customers.push(c); }
+              const np = await addProject(c.id, (r.inputs.offer || 'Offer').replace(/[_]+/g, ' ').replace(/\s+-\s+TS$/i, '').slice(0, 80), 'broiler', emptyData(c.name));
+              await openProject(np.id);
+            }
+          } catch (e) { fail(e); return; }
+          for (const x of r.found) { state.inputs[x.k] = x.v; state.auto[x.k] = true; }
+          state.offerFile = file.name;
+          tab = 'dash'; renderTabs(); renderHeader();
+          update(false, true);
+        } }, 'Fill the inputs'))));
+  }
+
   function bind() {
     const $ = (id) => document.getElementById(id);
     $('b-sample').onclick = () => { if (readOnly()) return; if (confirm(curProject() ? 'Replace the data of the open project with the sample farm?' : 'Replace the current data with the sample farm?')) { state.inputs = Object.assign({}, window.__SAMPLE__); resetLayout(); update(false, true); } };
+    $('b-offer').onclick = () => { if (!readOnly()) $('f-offer').click(); };
+    $('f-offer').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) readOfferFile(f); };
     $('b-print').onclick = () => { tab = 'order'; renderTabs(); renderMain(); window.print(); };
     $('b-printlay').onclick = () => {
       if (!(nz(state.inputs.length) > 0 && nz(state.inputs.width) > 0)) { alert('Enter the length and width of the house first.'); return; }
