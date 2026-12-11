@@ -302,6 +302,8 @@ const geoLen=(p,P,L)=>p.route==='end'?P+(L+1.5)+(p.ym+1.5)+(L+1.5-p.xm):P+p.xm+(
 const N=v=>{const x=Number(v);return isFinite(x)?x:0};
 function model(S,opt){
   const I=S.inputs,L=N(I.length),W=N(I.width),P=N(I.panel);
+  /* silo i sits outside the house in line with cross auger i: 5 m from the house start, or the middle of the house */
+  const feedX=function(i){const k=Math.max(N(I.feed_aug),N(I.s_silo),1),mid=I.feed_augpos==='Middle of the house';return Math.max(1,Math.min(L-1,mid?L/2+(i-(k-1)/2)*5:5+i*5))};
   const rows=S.rows,objs=[],decos=[],counters={};
   const row=(sys,re)=>rows.find(r=>r.s===sys&&re.test(String(r.i||'')));
   const per=(r,q)=>{const o={};if(!r)return o;q=Math.max(1,q||1);for(const k in r.c)o[k]=r.c[k]/q;return o};
@@ -422,7 +424,7 @@ function model(S,opt){
     const nO=N(I.s_otemp),nOH=N(I.s_ohum);
     for(let i=0;i<nO;i++)add({sys:'sens',icon:'sensor',xm:2.5+i*4,out:'bottom',route:'drop',cab:per(sRow('Outside temp'),nO),name:'Outside temperature sensor'+(nO>1?' '+(i+1):'')});
     for(let i=0;i<nOH;i++)add({sys:'sens',icon:'sensor',xm:2.5+(nO+i)*4,out:'bottom',route:'drop',cab:per(sRow('Outside hum'),nOH),name:'Outside humidity sensor'+(nOH>1?' '+(i+1):'')});
-    const nS=N(I.s_silo);for(let i=0;i<nS;i++)add({sys:'sens',icon:'silo',xm:32+i*5,out:'bottom',route:'drop',cab:per(sRow('Silo'),nS),name:'Silo weighing'+(nS>1?' '+(i+1):'')});
+    const nS=N(I.s_silo);for(let i=0;i<nS;i++)add({sys:'sens',icon:'silo',xm:feedX(i),out:'bottom',route:'drop',cab:per(sRow('Silo'),nS),name:'Silo weighing'+(nS>1?' '+(i+1):'')});
     const nA=N(I.s_t52);for(let i=0;i<nA;i++)add({sys:'sens',icon:'alarm',local:true,cab:per(sRow('T52'),nA),name:'T52 min/max alarm',route:'local'});
   }
   /* shutters: groups along both side walls, centred along the house */
@@ -452,7 +454,7 @@ function model(S,opt){
     }
     const ra=row('Feeding',/^Cross augers/),na=N(I.feed_aug);
     for(let i=0;i<na;i++){
-      const x=I.feed_augpos==='Middle of the house'?L/2:3.5;
+      const x=feedX(i);
       add({sys:'feed',icon:'auger',xm:x,ym:W/2,route:'drop',cab:per(ra,na),name:'Cross auger'+(na>1?' '+(i+1):'')+' ('+(I.feed_augpos==='Middle of the house'?'middle of the house':'house start')+')'});
       deco('vline',x,0,0,'feed',{y0:0.8,y1:W-0.8});
     }
