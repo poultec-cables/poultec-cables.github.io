@@ -244,6 +244,10 @@ td.ord{background:var(--out);color:#1d5e38}
 /* responsive: drawing on top, panels under it on narrow screens */
 @media (max-width:980px){#layout .lmain{grid-template-columns:1fr;padding:10px 0}#layout .canvas{max-height:65vh}}
 @media (max-width:760px){#layout .lboard-head{padding:8px 10px}#layout .lpanel{padding:10px 12px}#layout .notice{margin:10px 0 0}}
+
+#layout .modesw{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px;padding:8px 10px;background:#f4f7fb;border:1px solid #e2e9f3;border-radius:8px}
+#layout .modesw label{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+#layout .btnrow[hidden]{display:none}
 </style></head>
 <body>
 <header>
@@ -448,7 +452,7 @@ function model(S,opt){
   const row=(sys,re)=>rows.find(r=>r.s===sys&&re.test(String(r.i||'')));
   const per=(r,q)=>{const o={};if(!r)return o;q=Math.max(1,q||1);for(const k in r.c)o[k]=r.c[k]/q;return o};
   const ref=k=>{counters[k]=(counters[k]||0)+1;return REFP[k]+counters[k]};
-  const add=o=>{o.cab=o.cab||{};o.ref=o.ref||ref(o.sys);o.n=o.n||1;objs.push(o);return o};
+  const add=o=>{o.cab=o.cab||{};o.ref=o.ref||ref(o.sys);o.n=o.n||1;if(o.r){o.src={s:o.r.s,i:o.r.i}}delete o.r;objs.push(o);return o};
   const deco=(icon,xm,ym,size,sys,extra)=>decos.push(Object.assign({icon,xm,ym,size,sys},extra||{}));
   const sideOf=(v,idx)=>v==='Right'?'R':v==='Left'?'L':(idx%2===0?'R':'L');
   const wallY=s=>s==='R'?W-0.9:0.9;
@@ -470,7 +474,7 @@ function model(S,opt){
       const r=I.vent_type==='Per Group'?row('Ventilation',new RegExp('group '+(gi+1)+' ')):row('Ventilation',/^Per Fan/);
       const ys=[];for(let j=0;j<sz;j++)ys.push((k+j+0.5)*W/total);
       const cab=I.vent_type==='Per Group'?(r?r.c:{}):per(r,N(r&&r.C));
-      add({sys:'vent',icon:'fan',xm:L-0.8,ym:ys[0],route:'end',cab,name:I.vent_type==='Per Group'?'Fan group '+(gi+1)+' ('+sz+' fan'+(sz>1?'s':'')+')':'Exhaust fan',n:1,span:ys.length>1?[ys[0],ys[ys.length-1]]:null});
+      add({sys:'vent',icon:'fan',r,chain:ys.length>1?ys[ys.length-1]-ys[0]:0,xm:L-0.8,ym:ys[0],route:'end',cab,name:I.vent_type==='Per Group'?'Fan group '+(gi+1)+' ('+sz+' fan'+(sz>1?'s':'')+')':'Exhaust fan',n:1,span:ys.length>1?[ys[0],ys[ys.length-1]]:null});
       ys.slice(1).forEach(y=>deco('fan',L-0.8,y,0,'vent'));
       k+=sz;
     });
@@ -486,7 +490,7 @@ function model(S,opt){
       if(mode==='back'){x=L-5;y=(i+1)*W/(n+1);side='back wall'}
       else if(mode==='both'){const q=Math.floor(i/2);x=L-12-q*8;y=i%2===0?0.9:W-0.9;side=i%2===0?'left wall':'right wall'}
       else{x=L-12-i*8;y=mode==='left'?0.9:W-0.9;side=mode+' wall'}
-      add({sys:'wall',icon:'fan',xm:x,ym:y,route:'drop',cab:per(r,n),name:'Wall multi-speed fan '+(i+1)+' ('+side+')'});
+      add({sys:'wall',icon:'fan',r,xm:x,ym:y,route:'drop',cab:per(r,n),name:'Wall multi-speed fan '+(i+1)+' ('+side+')'});
     }
   }
   /* chimneys on the ridge */
@@ -500,7 +504,7 @@ function model(S,opt){
       const r=I.chim_type==='Per Group'?row('Chimneys',new RegExp('group '+(gi+1)+' ')):row('Chimneys',/^Per Fan/);
       const cab=I.chim_type==='Per Group'?(r?r.c:{}):per(r,N(r&&r.C));
       const xs=[];for(let j=0;j<sz;j++)xs.push((k+j+0.5)*L/total);
-      add({sys:'chim',icon:'chimney',xm:xs[0],ym:W/2,route:'drop',cab,name:I.chim_type==='Per Group'?'Chimney group '+(gi+1)+' ('+sz+' fan'+(sz>1?'s':'')+')':'Chimney fan',span:xs.length>1?[xs[0],xs[xs.length-1]]:null,spanAxis:'x'});
+      add({sys:'chim',icon:'chimney',r,chain:xs.length>1?xs[xs.length-1]-xs[0]:0,xm:xs[0],ym:W/2,route:'drop',cab,name:I.chim_type==='Per Group'?'Chimney group '+(gi+1)+' ('+sz+' fan'+(sz>1?'s':'')+')':'Chimney fan',span:xs.length>1?[xs[0],xs[xs.length-1]]:null,spanAxis:'x'});
       xs.slice(1).forEach(x=>deco('chimney',x,W/2,0,'chim'));
       k+=sz;
     });
@@ -519,7 +523,7 @@ function model(S,opt){
       }
     }else if(t==='HWC'||t==='DF'){
       const r=row('Heaters',new RegExp('^'+t+' heaters')),n=N(I.heat_n);
-      for(let j=0;j<n;j++){const p=heatPos(j);add({sys:'heat',icon:'heater',xm:p.x,ym:p.y,route:'drop',cab:per(r,n),name:(t==='DF'?'Direct-fire':'Hot-water chimney')+' heater '+(j+1)+(j%2===0?' (right)':' (left)')});}
+      for(let j=0;j<n;j++){const p=heatPos(j);add({sys:'heat',icon:'heater',r,xm:p.x,ym:p.y,route:'drop',cab:per(r,n),name:(t==='DF'?'Direct-fire':'Hot-water chimney')+' heater '+(j+1)+(j%2===0?' (right)':' (left)')});}
     }
   }
   /* recirculation fans: right behind each heater */
@@ -527,7 +531,7 @@ function model(S,opt){
     const r=row('Recirculation',/./),n=recN;
     for(let k=0;k<n;k++){
       const p=heatPos(k);
-      add({sys:'rec',icon:'fan',xm:Math.min(L-2,p.x+rd),ym:p.y,route:'drop',cab:per(r,n),name:(I.rec_type==='Per zone'?'Recirculation zone ':'Recirculation fan ')+(k+1)+(k%2===0?' (right)':' (left)')});
+      add({sys:'rec',icon:'fan',r,xm:Math.min(L-2,p.x+rd),ym:p.y,route:'drop',cab:per(r,n),name:(I.rec_type==='Per zone'?'Recirculation zone ':'Recirculation fan ')+(k+1)+(k%2===0?' (right)':' (left)')});
     }
   }
   /* cooling pumps with their pads */
@@ -535,7 +539,7 @@ function model(S,opt){
     const n=N(I.pumps_n);
     for(let i=1;i<=n;i++){
       const r=row('Cooling',new RegExp('^Pump '+i+'$')),d=N(I['pump_'+i+'_0']),pad=N(I['pump_'+i+'_1']),s=sideOf(I['pump_'+i+'_3'],i-1);
-      add({sys:'cool',icon:'pump',xm:d,ym:wallY(s),route:'drop',cab:r?r.c:{},name:'Cooling pump '+i+' ('+(s==='R'?'right':'left')+', pad '+pad+' m'+(r&&r.E&&r.E!=='Auto'?', '+r.E:'')+')'});
+      add({sys:'cool',icon:'pump',r,xm:d,ym:wallY(s),route:'drop',cab:r?r.c:{},name:'Cooling pump '+i+' ('+(s==='R'?'right':'left')+', pad '+pad+' m'+(r&&r.E&&r.E!=='Auto'?', '+r.E:'')+')'});
       if(pad>0)deco('pad',d,s==='R'?W-0.5:0.5,0,'cool',{x0:Math.max(0,d-pad/2),x1:Math.min(L,d+pad/2)});
     }
   }
@@ -545,7 +549,7 @@ function model(S,opt){
     for(let i=1;i<=n;i++){
       const type=I[key+'_'+i+'_0'],d=N(I[key+'_'+i+'_1']),s=sideOf(I[key+'_'+i+'_2'],i-1);
       const r=row(sys==='air'?'Winches':'Tunnel inlets',new RegExp('^'+label+i+'$'));
-      add({sys,icon:'winch',xm:d,ym:wallY(s),route:'drop',cab:r?r.c:{},name:label+i+' ('+(type||'type not set')+', '+(s==='R'?'right':'left')+')'});
+      add({sys,icon:'winch',r,xm:d,ym:wallY(s),route:'drop',cab:r?r.c:{},name:label+i+' ('+(type||'type not set')+', '+(s==='R'?'right':'left')+')'});
     }
   });
   /* sensors */
@@ -554,17 +558,17 @@ function model(S,opt){
     const nT=N(I.s_temp),rT=sRow('Temperature');
     for(let i=0;i<nT;i++){
       const x=(i+0.5)*L/nT,y=nT<=3?W/2:(i%2===0?W*0.32:W*0.68);
-      add({sys:'sens',icon:'sensor',xm:x,ym:y,route:'drop',cab:per(rT,nT),name:'Temperature sensor '+(i+1)});
+      add({sys:'sens',icon:'sensor',r:rT,xm:x,ym:y,route:'drop',cab:per(rT,nT),name:'Temperature sensor '+(i+1)});
     }
     const mid=[['Humidity','s_hum','Humidity sensor'],['CO ','s_co','CO sensor'],['Ammonia','s_nh3','Ammonia sensor']];
     const midList=[];mid.forEach(([k,key,lab])=>{for(let i=0;i<N(I[key]);i++)midList.push({r:sRow(k),n:N(I[key]),lab:lab+(N(I[key])>1?' '+(i+1):'')})});
-    midList.forEach((m,i)=>add({sys:'sens',icon:'sensor',xm:L/2+(i-(midList.length-1)/2)*3.2,ym:W*0.64,route:'drop',cab:per(m.r,m.n),name:m.lab+' (middle of the house)'}));
-    for(let i=0;i<N(I.s_press);i++)add({sys:'sens',icon:'sensor',xm:2.5+i*3,ym:W-0.9,route:'drop',cab:per(sRow('Negative'),N(I.s_press)),name:'Negative pressure sensor (house start)'});
-    const nB=N(I.s_bird);for(let i=0;i<nB;i++)add({sys:'sens',icon:'sensor',xm:(i+0.5)*L/nB,ym:W*0.5,route:'drop',cab:per(sRow('Bird'),nB),name:'Bird weighing '+(i+1)});
+    midList.forEach((m,i)=>add({sys:'sens',icon:'sensor',r:m.r,xm:L/2+(i-(midList.length-1)/2)*3.2,ym:W*0.64,route:'drop',cab:per(m.r,m.n),name:m.lab+' (middle of the house)'}));
+    for(let i=0;i<N(I.s_press);i++)add({sys:'sens',icon:'sensor',r:sRow('Negative'),xm:2.5+i*3,ym:W-0.9,route:'drop',cab:per(sRow('Negative'),N(I.s_press)),name:'Negative pressure sensor (house start)'});
+    const nB=N(I.s_bird);for(let i=0;i<nB;i++)add({sys:'sens',icon:'sensor',r:sRow('Bird'),xm:(i+0.5)*L/nB,ym:W*0.5,route:'drop',cab:per(sRow('Bird'),nB),name:'Bird weighing '+(i+1)});
     const nO=N(I.s_otemp),nOH=N(I.s_ohum);
-    for(let i=0;i<nO;i++)add({sys:'sens',icon:'sensor',xm:2.5+i*4,out:'bottom',route:'drop',cab:per(sRow('Outside temp'),nO),name:'Outside temperature sensor'+(nO>1?' '+(i+1):'')});
-    for(let i=0;i<nOH;i++)add({sys:'sens',icon:'sensor',xm:2.5+(nO+i)*4,out:'bottom',route:'drop',cab:per(sRow('Outside hum'),nOH),name:'Outside humidity sensor'+(nOH>1?' '+(i+1):'')});
-    const nS=N(I.s_silo);for(let i=0;i<nS;i++)add({sys:'sens',icon:'silo',xm:feedX(i),out:'bottom',route:'drop',cab:per(sRow('Silo'),nS),name:'Silo weighing'+(nS>1?' '+(i+1):'')});
+    for(let i=0;i<nO;i++)add({sys:'sens',icon:'sensor',r:sRow('Outside temp'),xm:2.5+i*4,out:'bottom',route:'drop',cab:per(sRow('Outside temp'),nO),name:'Outside temperature sensor'+(nO>1?' '+(i+1):'')});
+    for(let i=0;i<nOH;i++)add({sys:'sens',icon:'sensor',r:sRow('Outside hum'),xm:2.5+(nO+i)*4,out:'bottom',route:'drop',cab:per(sRow('Outside hum'),nOH),name:'Outside humidity sensor'+(nOH>1?' '+(i+1):'')});
+    const nS=N(I.s_silo);for(let i=0;i<nS;i++)add({sys:'sens',icon:'silo',r:sRow('Silo'),xm:feedX(i),out:'bottom',route:'drop',cab:per(sRow('Silo'),nS),name:'Silo weighing'+(nS>1?' '+(i+1):'')});
     const nA=N(I.s_t52);for(let i=0;i<nA;i++)add({sys:'sens',icon:'alarm',local:true,cab:per(sRow('T52'),nA),name:'T52 min/max alarm',route:'local'});
   }
   /* shutters: groups along both side walls, centred along the house */
@@ -577,7 +581,7 @@ function model(S,opt){
       /* shutters sit along the cooling pad: group i is centred on the pad of pump i when that pump exists */
       const pd=N(I['pump_'+i+'_0']),pl=N(I['pump_'+i+'_1']);
       if(i<=N(I.pumps_n)&&pl>0)x=Math.max(0,Math.min(L-d,pd-d/2));
-      add({sys:'shut',icon:'shutter',xm:x,ym:0.9,route:'drop',cab:r?r.c:{},name:'Shutter group '+i+' ('+q+' shutters over '+d+' m)',span:[x,x+d],spanAxis:'x'});
+      add({sys:'shut',icon:'shutter',r,spanLen:d,xm:x,ym:0.9,route:'drop',cab:r?r.c:{},name:'Shutter group '+i+' ('+q+' shutters over '+d+' m)',span:[x,x+d],spanAxis:'x'});
       const per1=Math.max(1,Math.round(q/2));
       for(let j=0;j<per1;j++){const xx=x+(per1>1?d*j/(per1-1):0);deco('shutter',xx,0.9,0,'shut');deco('shutter',xx,W-0.9,0,'shut')}
       x+=d;
@@ -589,7 +593,7 @@ function model(S,opt){
     for(let i=0;i<n;i++){
       const y=(i+0.5)*W/n,cab={};
       if(r)for(const k in r.c){if(k==='5G2.5'){if(i===0)cab[k]=r.c[k]}else cab[k]=r.c[k]/n}
-      add({sys:'feed',icon:'feed',xm:back?L-1.2:1.5,ym:y,route:back?'end':'drop',cab,name:'Feeding line '+(i+1)+' control ('+(back?'back-side':'built-in')+')'});
+      add({sys:'feed',icon:'feed',r,xm:back?L-1.2:1.5,ym:y,route:back?'end':'drop',cab,name:'Feeding line '+(i+1)+' control ('+(back?'back-side':'built-in')+')'});
       deco('line',0,y,0,'feed',{x0:1,x1:L-1});
     }
     const ra=row('Feeding',/^Cross augers/),na=N(I.feed_aug);
@@ -604,14 +608,14 @@ function model(S,opt){
     const n=N(I.light_lines),r=row('Lighting',/./);
     for(let i=0;i<n;i++){
       const y=(i+0.5)*W/n+0.28*W/n;
-      add({sys:'light',icon:'lamp',xm:2,ym:y,route:'drop',cab:per(r,n),name:'Lighting line '+(i+1)+(I.light_type?' ('+I.light_type+')':'')});
+      add({sys:'light',icon:'lamp',r,line:Math.max(0,L-4),xm:2,ym:y,route:'drop',cab:per(r,n),name:'Lighting line '+(i+1)+(I.light_type?' ('+I.light_type+')':'')});
       deco('lamps',0,y,0,'light',{x0:2,x1:L-2});
     }
   }
   /* water meter */
   if(I.wm==='Yes'){
     const r=row('Water meter',/./);
-    add({sys:'water',icon:'meter',xm:N(I.wm_dist),out:'bottom',route:'drop',cab:r?r.c:{},name:'Water meter'});
+    add({sys:'water',icon:'meter',r,xm:N(I.wm_dist),out:'bottom',route:'drop',cab:r?r.c:{},name:'Water meter'});
   }
   const tot={c:S.total||{}};
   return {objs,decos,L,W,P,total:tot.c};
@@ -632,13 +636,19 @@ function applyMoves(M,moves){
   });
   return M;
 }
+/* exact mode: what the server needs for each movable item (geometry only, no rules) */
+function routeOf(o,M){const p={xm:o.xm,ym:o.out==='bottom'?M.W+OUT_M:o.ym,route:o.route};return geoLen(p,M.P,M.L)}
+function exactItems(M){
+  return M.objs.filter(o=>o.src&&!o.local&&!o.alarmOut).map(o=>({s:o.src.s,i:o.src.i,key:o.key,route:+routeOf(o,M).toFixed(3),
+    chain:+(o.chain||0).toFixed(3),span:+(o.spanLen||0).toFixed(3),line:+(o.line||0).toFixed(3)}));
+}
 /* S = {inputs, rows, total}; rows from PoultecCalc.compute mapped by rowsFor() */
 function build(S,opt,moves){return applyMoves(model(S,opt),moves)}
 function rowsFor(result){
   return result.rows.map(r=>{const c={};for(const k in r.cab)if(Math.abs(r.cab[k])>1e-9)c[k]=r.cab[k];
     return {s:r.system,i:r.item,c,C:r.qty,D:r.dist,E:r.type}});
 }
-return {build,model,applyMoves,rowsFor,geoLen,CABLES,STYLE,SYS,REFP,OUT_M};
+return {build,model,applyMoves,rowsFor,geoLen,routeOf,exactItems,CABLES,STYLE,SYS,REFP,OUT_M};
 });
 </script>
 <script>/* Layout tab of the dashboard: the house from above, drag items, cable lengths change with them.
@@ -674,6 +684,11 @@ function icon(k,x,y,size){const s=size/20;return '<g class="ic" transform="trans
 function draw(S){
   const opt={hw:N($('hw').value),rec:N($('rec').value)};
   const M=Layout.build(S,opt,S.moves),{objs,decos,L,W,P}=M;
+  /* exact mode: each item shows its own cable from the server; while an item is dragged its length follows the route */
+  const EX=!!(ctx.mode&&ctx.mode()==='exact');
+  if(EX){M.objs.forEach(o=>{const e=ctx.exact(o.key);if(!e)return;const d=Layout.routeOf(o,M)-e.route,c=Object.assign({},o.cab);
+    for(const k in e.cab){const m=(k==='2G1'&&(o.sys==='air'||o.sys==='tunl'))?2:1;c[k]=Math.max(0,e.cab[k]+m*d)}o.cab=c;o.exact=true;o.delta=d});
+    if(S.total)M.total=S.total;}
   const I=S.inputs;
   const used=CABLES.filter(c=>objs.some(o=>o.cab[c]));
   const nL=Math.max(1,used.length),laneGap=11,laneTop=30;
@@ -753,7 +768,7 @@ function draw(S){
     });
     const sz=o.sys==='vent'?Math.min(18,Math.max(10,hPx/Math.max(4,objs.fanCount||6)*0.9)):17;
     icons+='<g class="ob'+(o.movable?' mv':'')+(o.moved?' mvd':'')+'" data-o="'+oi+'" data-sys="'+o.sys+'">'+icon(o.icon,p.x,p.y,sz)+(o.span&&o.spanAxis!=='x'?'':'')+
-      ($('tags').checked?'<text class="tg" x="'+(p.x+sz*0.62)+'" y="'+(p.y-sz*0.5)+'">'+esc(o.ref)+'</text>':'')+'</g>';
+      ($('tags').checked?'<text class="tg" x="'+(p.x+sz*0.62)+'" y="'+(p.y-sz*0.5)+'">'+esc(o.ref)+(EX&&o.exact&&ks.length?' · '+fmt(Math.max(...ks.map(k=>o.cab[k])))+' m':'')+'</text>':'')+'</g>';
   });
   /* lane labels */
   used.forEach(c=>{g+='<text x="'+(X(-roomW)-12)+'" y="'+(laneY(c)+3.5)+'" class="tx lane" text-anchor="end" fill="'+STYLE[c].c+'">'+esc(c)+'</text>'});
@@ -830,7 +845,7 @@ function applyFilter(){
 let tip=null;
 function showTip(e,o){
   const ks=Object.keys(o.cab).filter(k=>o.cab[k]>0);
-  tip.innerHTML='<b>'+esc(o.ref)+' · '+esc(o.name)+'</b>'+(ks.length?ks.map(k=>'<div class="l">'+esc(k)+' · '+fmt(o.cab[k])+' m'+(o.moved?' (Excel '+fmt(o.cab0[k])+')':'')+'</div>').join('')+(o.movable?'<div class="l" style="opacity:.7">drag to move</div>':''):'<div class="l">no cable</div>');
+  tip.innerHTML='<b>'+esc(o.ref)+' · '+esc(o.name)+'</b>'+(ks.length?ks.map(k=>'<div class="l">'+esc(k)+' · '+fmt(o.cab[k])+' m'+(o.moved||o.exact?' (standard '+fmt(o.cab0[k])+')':'')+'</div>').join('')+(o.movable?'<div class="l" style="opacity:.7">drag to move</div>':''):'<div class="l">no cable</div>');
   tip.hidden=false;const w=tip.offsetWidth;tip.style.left=Math.min(innerWidth-w-8,e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';
 }
 function highlight(oi){
@@ -979,6 +994,7 @@ $('mvCopy').addEventListener('click',async()=>{
   $('btnRep').addEventListener('click',downloadReport);
   $('mvApply').addEventListener('click',()=>{ctx.apply(true);render()});
   $('mvUnapply').addEventListener('click',()=>{ctx.apply(false);render()});
+  document.querySelectorAll('#layout input[name=lymode]').forEach(r=>r.addEventListener('change',()=>{if(r.checked&&ctx.setMode)ctx.setMode(r.value)}));
 }
 function sync(){
   st.inputs=ctx.inputs();st.rows=Layout.rowsFor(ctx.base());st.total=ctx.baseTotal();st.moves=ctx.moves;
@@ -999,8 +1015,16 @@ function mount(root,c){
   render();
   requestAnimationFrame(()=>{const f=$('zFit');if(f)f.click()});
 }
-window.LayoutView={print:()=>{if($('svg'))printAll()},mount,refreshApplied:()=>{const el=$('mvState');if(el)el.textContent=ctx.appliedText()}};
-const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidden></div>\n<div class=\"lmain\">\n  <section class=\"lboard\" aria-label=\"House drawing\">\n    <div class=\"lboard-head\">\n      <strong id=\"houseTitle\">House</strong>\n      <span class=\"sub\" id=\"houseSub\"></span>\n      <span class=\"spacer\"></span>\n      <button class=\"btn small\" id=\"zOut\" type=\"button\" aria-label=\"Zoom out\">&minus;</button>\n      <button class=\"btn small\" id=\"zFit\" type=\"button\">Fit</button>\n      <button class=\"btn small\" id=\"zIn\" type=\"button\" aria-label=\"Zoom in\">+</button>\n      <button class=\"btn small\" id=\"btnSvg\" type=\"button\">Save SVG</button>\n      <button class=\"btn small primary\" id=\"btnPrint\" type=\"button\">Print all systems (PDF)</button>\n      <button class=\"btn small\" id=\"btnRep\" type=\"button\">Download report (.html)</button>\n    </div>\n    <div class=\"canvas\" id=\"canvas\"></div>\n  </section>\n  <aside class=\"rail\">\n    <div class=\"lpanel\">\n      <h2>Layout and order</h2>\n      <div id=\"mvState\" class=\"note\"></div>\n      <div class=\"btnrow\"><button class=\"btn small primary\" id=\"mvApply\" type=\"button\">Apply layout to order</button><button class=\"btn small\" id=\"mvUnapply\" type=\"button\">Remove from order</button></div>\n      <p class=\"note\">The order keeps the Excel rule lengths until you press Apply. Then the changes from the moved items are added to the cables.</p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Cables (per house)</h2>\n      <div class=\"leg\" id=\"legend\"></div>\n      <p class=\"note\">Click a cable to show or hide it. Line thickness follows the cable size.</p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Systems</h2>\n      <div class=\"chips\" id=\"chips\"></div>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Drawing settings</h2>\n      <div class=\"set\">\n        <label for=\"hw\">Heater distance from the wall (m)</label><input type=\"number\" id=\"hw\" min=\"0\" step=\"1\" value=\"10\">\n        <label for=\"rec\">Recirculation fan distance from heater (m)</label><input type=\"number\" id=\"rec\" min=\"0\" step=\"1\" value=\"30\">\n        <label class=\"chk\"><input type=\"checkbox\" id=\"tags\" checked> Show reference tags</label>\n        <label class=\"chk\"><input type=\"checkbox\" id=\"exag\" checked> Widen the house for readability</label>\n        <label class=\"chk\"><input type=\"checkbox\" id=\"grid\" checked> Show meter grid</label>\n        <label for=\"snap\">Snap moves to</label><select id=\"snap\"><option value=\"0\">Free (0.1 m)</option><option value=\"0.5\" selected>0.5 m</option><option value=\"1\">1 m</option><option value=\"2\">2 m</option><option value=\"5\">5 m</option></select>\n      </div>\n      <p class=\"note\">These two distances only place the drawing. They do not change any cable length.</p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Moved items</h2>\n      <div id=\"moved\" class=\"note\">Drag any item in the drawing to move it. The cable length changes with it.</div>\n      <div class=\"btnrow\"><button class=\"btn small\" id=\"mvReset\" type=\"button\">Reset all</button><button class=\"btn small\" id=\"mvCopy\" type=\"button\">Copy list</button></div>\n      <p class=\"note\">Length changes are estimates from the drawing (tray run plus drop). Use them to adjust the order when the real layout differs from the standard rule.</p>\n    </div>\n  </aside>\n</div>\n<section class=\"lrefs\">\n  <h2>Cable references</h2>\n  <div class=\"tw\"><table id=\"tbl\"><thead><tr><th>Ref</th><th>System</th><th>Item</th><th>Cable</th><th class=\"num\">Length (m)</th></tr></thead><tbody></tbody></table></div>\n</section>\n<div class=\"tip\" id=\"tip\" hidden></div>\n</div>";
+function refreshApplied(){
+  const el=$('mvState');if(!el)return;
+  const ex=!!(ctx.mode&&ctx.mode()==='exact');
+  el.textContent=ctx.appliedText();
+  document.querySelectorAll('#layout input[name=lymode]').forEach(r=>{r.checked=r.value===(ex?'exact':'standard');r.disabled=!!(ctx.readOnly&&ctx.readOnly())});
+  const b=$('mvBtns');if(b)b.hidden=ex;
+  const n=$('mvNote');if(n)n.textContent=ex?'Every item has its own cable: panel, main tray along the house, across to the item, plus its allowance from the settings. Move an item and its cable and the order change at once. Alarms, feeding trunk, cross augers, IR heaters, T52 and site cables keep the standard rule.':'The order keeps the Excel rule lengths until you press Apply. Then the changes from the moved items are added to the cables.';
+}
+window.LayoutView={print:()=>{if($('svg'))printAll()},mount,refreshApplied,refresh:()=>{if(st.inputs&&$('canvas')){sync();render();refreshApplied()}}};
+const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidden></div>\n<div class=\"lmain\">\n  <section class=\"lboard\" aria-label=\"House drawing\">\n    <div class=\"lboard-head\">\n      <strong id=\"houseTitle\">House</strong>\n      <span class=\"sub\" id=\"houseSub\"></span>\n      <span class=\"spacer\"></span>\n      <button class=\"btn small\" id=\"zOut\" type=\"button\" aria-label=\"Zoom out\">&minus;</button>\n      <button class=\"btn small\" id=\"zFit\" type=\"button\">Fit</button>\n      <button class=\"btn small\" id=\"zIn\" type=\"button\" aria-label=\"Zoom in\">+</button>\n      <button class=\"btn small\" id=\"btnSvg\" type=\"button\">Save SVG</button>\n      <button class=\"btn small primary\" id=\"btnPrint\" type=\"button\">Print all systems (PDF)</button>\n      <button class=\"btn small\" id=\"btnRep\" type=\"button\">Download report (.html)</button>\n    </div>\n    <div class=\"canvas\" id=\"canvas\"></div>\n  </section>\n  <aside class=\"rail\">\n    <div class=\"lpanel\">\n      <h2>Layout and order</h2>\n      <div class=\"modesw\" role=\"radiogroup\" aria-label=\"Cable lengths\"><label><input type=\"radio\" name=\"lymode\" value=\"standard\"> Standard rules (Excel)</label><label><input type=\"radio\" name=\"lymode\" value=\"exact\"> Exact from the layout</label></div>\n      <div id=\"mvState\" class=\"note\"></div>\n      <div class=\"btnrow\" id=\"mvBtns\"><button class=\"btn small primary\" id=\"mvApply\" type=\"button\">Apply layout to order</button><button class=\"btn small\" id=\"mvUnapply\" type=\"button\">Remove from order</button></div>\n      <p class=\"note\" id=\"mvNote\"></p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Cables (per house)</h2>\n      <div class=\"leg\" id=\"legend\"></div>\n      <p class=\"note\">Click a cable to show or hide it. Line thickness follows the cable size.</p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Systems</h2>\n      <div class=\"chips\" id=\"chips\"></div>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Drawing settings</h2>\n      <div class=\"set\">\n        <label for=\"hw\">Heater distance from the wall (m)</label><input type=\"number\" id=\"hw\" min=\"0\" step=\"1\" value=\"10\">\n        <label for=\"rec\">Recirculation fan distance from heater (m)</label><input type=\"number\" id=\"rec\" min=\"0\" step=\"1\" value=\"30\">\n        <label class=\"chk\"><input type=\"checkbox\" id=\"tags\" checked> Show reference tags</label>\n        <label class=\"chk\"><input type=\"checkbox\" id=\"exag\" checked> Widen the house for readability</label>\n        <label class=\"chk\"><input type=\"checkbox\" id=\"grid\" checked> Show meter grid</label>\n        <label for=\"snap\">Snap moves to</label><select id=\"snap\"><option value=\"0\">Free (0.1 m)</option><option value=\"0.5\" selected>0.5 m</option><option value=\"1\">1 m</option><option value=\"2\">2 m</option><option value=\"5\">5 m</option></select>\n      </div>\n      <p class=\"note\">These two distances only place the drawing. They do not change any cable length.</p>\n    </div>\n    <div class=\"lpanel\">\n      <h2>Moved items</h2>\n      <div id=\"moved\" class=\"note\">Drag any item in the drawing to move it. The cable length changes with it.</div>\n      <div class=\"btnrow\"><button class=\"btn small\" id=\"mvReset\" type=\"button\">Reset all</button><button class=\"btn small\" id=\"mvCopy\" type=\"button\">Copy list</button></div>\n      <p class=\"note\">Length changes are estimates from the drawing (tray run plus drop). Use them to adjust the order when the real layout differs from the standard rule.</p>\n    </div>\n  </aside>\n</div>\n<section class=\"lrefs\">\n  <h2>Cable references</h2>\n  <div class=\"tw\"><table id=\"tbl\"><thead><tr><th>Ref</th><th>System</th><th>Item</th><th>Cable</th><th class=\"num\">Length (m)</th></tr></thead><tbody></tbody></table></div>\n</section>\n<div class=\"tip\" id=\"tip\" hidden></div>\n</div>";
 })();
 </script>
 <script>window.__SAMPLE__={"customer":"Sample farm (example data)","sites":1,"site_houses":3,"length":110,"width":16,"panel":15,"eave":4,"mgmt":"Orion/Fortica","vent_type":"Per Group","vent_alarm":"Yes","vent_fans":14,"vent_groups":6,"vgrp_1_0":3,"vgrp_2_0":3,"vgrp_3_0":3,"vgrp_4_0":2,"vgrp_5_0":2,"vgrp_6_0":1,"wall_type":"V6D-3PH","wall_pos":"Both side walls","wall_n":4,"chim_type":"Per Fan","chim_power":"Three phase","chim_damper":"Yes","chim_alarm":"Yes","chim_n":4,"rec_type":"Per Fan","rec_alarm":"Yes","rec_fans":4,"heat_type":"DF","heat_n":4,"pumps_n":2,"pump_1_0":20,"pump_1_1":30,"pump_1_2":"Auto","pump_2_0":20,"pump_2_1":30,"pump_2_2":"Auto","winch_n":3,"winch_1_0":"Ridder","winch_1_1":10,"winch_2_0":"Rack & pinion","winch_2_1":55,"winch_3_0":"Rack & pinion","winch_3_1":55,"tunl_n":2,"tunl_1_0":"Smart Winch","tunl_1_1":8,"tunl_2_0":"Smart Winch","tunl_2_1":8,"s_temp":4,"s_otemp":1,"s_hum":1,"s_co":1,"s_nh3":1,"s_press":1,"s_silo":1,"s_t52":1,"sh_total":40,"sh_groups":2,"shg_1_0":40,"shg_1_1":20,"shg_2_0":40,"shg_2_1":20,"feed_lines":4,"feed_pos":"Back-side","feed_aug":1,"feed_augpos":"Middle of the house","feed_mid":"No","light_lines":4,"light_type":"ARA E27 LED","wm":"Yes","wm_dist":20,"aca_mid":150,"aca_last":300,"aca_flash":"Yes","trays":"Yes"};</script>
@@ -1162,7 +1186,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   const LAST = 'poultec.lastproject.v2';       // last open project id
   const eq = SC.eq;
 
-  const state = { inputs: {}, auto: {}, offerFile: '', packs: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, opt: { hw: 10, rec: 30 } };
+  const state = { inputs: {}, auto: {}, offerFile: '', packs: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, mode: 'standard', opt: { hw: 10, rec: 30 } };
   let movedCount = 0;
   let tab = 'projects';
   const greyRules = [];   // {el, off(v)}
@@ -1175,7 +1199,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return { rows: [], sections: [], house: Object.assign({}, z), adjust: {}, site: Object.assign({}, z), siteRows: [], order: C.CABLES.map((c) => zeroRow(c, 'm')),
       trays: [zeroRow('Cable tray 20 cm', 'm'), zeroRow('Cable tray 10 cm', 'm'), zeroRow('Cable tray supports', 'pcs')], totals: {}, houses: 0, warnings: [], missing: [], status: status || 'Calculating...' };
   }
-  let base = emptyResult(), result = base, calcSeq = 0, calcFailed = false;
+  let base = emptyResult(), result = base, calcSeq = 0, calcFailed = false, exactMap = {};
   async function recompute(fresh) {
     const my = ++calcSeq;
     try {
@@ -1185,7 +1209,14 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
       const M = LY.build({ inputs: state.inputs, rows: LY.rowsFor(base), total: baseTotal() }, state.opt, state.moves);
       movedCount = M.objs.filter((o) => o.moved).length;
       const dt = {}; for (const k in M.dt) if (Math.abs(M.dt[k]) > 1e-9) dt[k] = M.dt[k];
-      if (state.applied && movedCount && Object.keys(dt).length) {
+      if (state.mode === 'exact') {
+        const items = LY.exactItems(M);
+        const r2 = items.length ? await CL.calc({ inputs: state.inputs, packs: state.packs, exact: items }) : null;
+        if (my !== calcSeq) return false;
+        result = (r2 && r2.exact) || base;
+        exactMap = {};
+        for (const x of (result.exact || [])) { const it = items.find((i) => i.key === x.key); exactMap[x.key] = { cab: x.cab, route: it ? it.route : 0 }; }
+      } else if (state.applied && movedCount && Object.keys(dt).length) {
         const r2 = await CL.calc({ inputs: state.inputs, packs: state.packs, adjust: dt });
         if (my !== calcSeq) return false;
         result = r2.result || r2.base;
@@ -1198,8 +1229,10 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     }
     return true;
   }
-  function baseTotal() { const o = {}; for (const k in base.house) if (Math.abs(base.house[k]) > 1e-9) o[k] = base.house[k]; return o; }
+  function baseTotal() { const src = state.mode === 'exact' ? result : base; const o = {}; for (const k in src.house) if (Math.abs(src.house[k]) > 1e-9) o[k] = src.house[k]; return o; }
+  function baseTotalStd() { const o = {}; for (const k in base.house) if (Math.abs(base.house[k]) > 1e-9) o[k] = base.house[k]; return o; }
   function appliedText() {
+    if (state.mode === 'exact') return 'Exact lengths from the layout are in the order' + (movedCount ? ' (' + movedCount + ' item(s) moved from the standard position).' : '.');
     if (!movedCount) return 'No items moved. The order uses the standard rule lengths.';
     if (state.applied) {
       const adj = result.adjust || {}, ks = Object.keys(adj);
@@ -1212,12 +1245,15 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     inputs: () => state.inputs, base: () => base, baseTotal,
     readOnly: () => readOnly(),
     apply: (flag) => { if (readOnly()) return; state.applied = !!flag; afterLayout(); },
+    mode: () => state.mode,
+    setMode: (m) => { if (readOnly()) return; state.mode = m === 'exact' ? 'exact' : 'standard'; afterLayout(); },
+    exact: (key) => exactMap[key],
     changed: () => { if (readOnly()) return; afterLayout(); },
     appliedText,
     loadSample: () => { if (readOnly()) return; state.inputs = Object.assign({}, window.__SAMPLE__); resetLayout(); update(false, true); },
   };
   function afterLayout() {
-    recompute().then((ok) => { if (ok) window.LayoutView.refreshApplied(); });
+    recompute().then((ok) => { if (!ok) return; if (state.mode === 'exact') window.LayoutView.refresh(); else window.LayoutView.refreshApplied(); });
     queueSave();
   }
 
@@ -1264,7 +1300,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return saving;
   }
   function snapshot() {
-    return { inputs: state.inputs, packs: state.packs, auto: Object.keys(state.auto), offerFile: state.offerFile, layout: { moves: state.moves, applied: state.applied, opt: state.opt } };
+    return { inputs: state.inputs, packs: state.packs, auto: Object.keys(state.auto), offerFile: state.offerFile, layout: { moves: state.moves, applied: state.applied, mode: state.mode, opt: state.opt } };
   }
   function adopt(s) {
     state.inputs = {}; state.packs = {};
@@ -1276,6 +1312,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     const ly = s.layout || {};
     for (const k in (ly.moves || {})) { const m = ly.moves[k]; if (m && isFinite(Number(m.x)) && isFinite(Number(m.y)) && /^[a-z]+:[A-Z-]+\d*$/.test(k)) state.moves[k] = { x: Number(m.x), y: Number(m.y) }; }
     state.applied = !!ly.applied;
+    state.mode = ly.mode === 'exact' ? 'exact' : 'standard';
     state.opt.hw = isFinite(Number((ly.opt || {}).hw)) ? Number(ly.opt.hw) : 10;
     state.opt.rec = isFinite(Number((ly.opt || {}).rec)) ? Number(ly.opt.rec) : 30;
   }
@@ -1552,6 +1589,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     if (workTab && !p) main.append(banner(h('span', {}, 'This work is not saved in a project. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('projects'); } }, 'Open Projects'), ' to save it under a customer.')));
     if (tab !== 'projects' && p && readOnly()) main.append(banner(p.status === 'Approved' ? 'This project is approved by the admin. It is read-only.' : 'This project is locked by the admin. It is read-only.', 'lockb'));
     if (calcFailed && tab !== 'projects' && tab !== 'set') main.append(banner(result.status, 'errb'));
+    if (state.mode === 'exact' && (tab === 'order' || tab === 'dash' || tab === 'calc')) main.append(banner(h('span', {}, 'Cable lengths: ', h('b', {}, 'exact from the layout'), ' - each item has its own cable from its position. Change it on the Layout page.'), 'offerb'));
     if (tab === 'dash') {
       formNode = buildForm();
       const side = h('div', { id: 'side' }, summary());
