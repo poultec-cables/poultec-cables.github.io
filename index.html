@@ -224,6 +224,13 @@ td.ord{background:var(--out);color:#1d5e38}
 .authbox img{height:56px}
 .modal .mbox{border-radius:14px}
 @media (max-width:760px){header img{height:36px}}
+@media (max-width:760px){
+  .utable,.utable tbody,.utable tr,.utable td{display:block;width:100%}
+  .utable tr:first-child{display:none}
+  .utable tr{border-top:1px solid var(--line);padding:8px 2px}
+  .utable td{border:0!important;padding:3px 4px!important;text-align:left!important;background:transparent!important}
+  .utable td:nth-child(3),.utable td:nth-child(4),.utable td:nth-child(5){display:inline-block;width:auto;vertical-align:middle;margin-right:8px;color:var(--mut)}
+}
 
 #layout{--paper:#f4f2ec;--card:#fffefb;--ink:#1d2430;--muted:#5d6675;--line:#d6d2c6;--accent:#0f5f73;--accent-ink:#fff;--floor:#ece8dc;--wall:#2b3340;--tray:#c9c4b4;--ok:#2e7d32;--warn:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
 #layout .leg .row{border-top:0;grid-template-columns:44px 1fr auto}
@@ -1129,20 +1136,22 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   // users (admin): list, change role or name, invite by email (server function)
   const listUsers = async () => ok(await sb.from('profiles').select('id,email,full_name,role,created_at').order('email'));
   const updateUser = async (id, f) => ok(await sb.from('profiles').update(f).eq('id', id));
-  async function inviteUser(email, role, name) {
-    const { data, error } = await sb.functions.invoke('users', { body: { email, role, name } });
+  async function usersFn(body) {
+    const { data, error } = await sb.functions.invoke('users', { body });
     if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (_) { /* keep */ } throw new Error(m); }
     if (data && data.error) throw new Error(data.error);
     return data;
   }
+  const inviteUser = (email, role, name) => usersFn({ email, role, name });
+  const deleteUser = (id) => usersFn({ action: 'delete', id });
   async function getLists() { const r = ok(await sb.from('lists').select('data').eq('id', 1).maybeSingle()); return (r && r.data) || {}; }
   async function saveLists(data) { return ok(await sb.from('lists').update({ data }).eq('id', 1)); }
 
   window.Cloud = {
     start, signOut, calc,
-    me: () => me, isAdmin: () => !!me && me.role === 'admin', who: (id) => people[id] || 'someone',
+    me: () => me, isAdmin: () => !!me && me.role === 'admin', who: (id) => (id ? people[id] || 'former user' : 'former user'),
     loadAll, addCustomer, updateCustomer, deleteCustomer, addProject, updateProject, deleteProject, getProject,
-    listUsers, updateUser, inviteUser, historyOf, commentsOf, addComment, deleteComment, getRules, saveSettings, getLists, saveLists,
+    listUsers, updateUser, inviteUser, deleteUser, historyOf, commentsOf, addComment, deleteComment, getRules, saveSettings, getLists, saveLists,
   };
 })();
 </script>
@@ -1492,7 +1501,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
       try {
         const us = await CL.listUsers();
         list.textContent = '';
-        const tb = h('table', {}, h('tr', {}, ['Email', 'Name', 'Role', 'Since'].map((x, i) => h('th', { class: i < 2 ? 'l' : '' }, x))));
+        const tb = h('table', { class: 'utable' }, h('tr', {}, ['Email', 'Name', 'Role', 'Since', ''].map((x, i) => h('th', { class: i < 2 ? 'l' : '' }, x))));
         for (const u of us) {
           let roleCell;
           if (u.role === 'admin') roleCell = h('b', {}, 'Admin');
@@ -1503,7 +1512,12 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
           }
           const name = h('input', { class: 'in', type: 'text', value: u.full_name || '', placeholder: '-', style: 'text-align:left;background:#fff' });
           name.addEventListener('change', async () => { try { await CL.updateUser(u.id, { full_name: name.value.trim() || null }); } catch (e) { fail(e); } });
-          tb.append(h('tr', {}, h('td', { class: 'l' }, u.email), h('td', { class: 'l' }, u.role === 'admin' ? (u.full_name || '-') : name), h('td', {}, roleCell), h('td', {}, new Date(u.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))));
+          const del = u.role === 'admin' ? '' : h('button', { class: 'pbtn2 del', onclick: async () => {
+            if (!confirm('Remove ' + u.email + '?\n\nThey will not be able to sign in any more. Their projects, comments and history stay (shown as "former user"). This cannot be undone.')) return;
+            del.disabled = true;
+            try { await CL.deleteUser(u.id); msg.textContent = u.email + ' was removed.'; load(); } catch (e) { del.disabled = false; fail(e); }
+          } }, 'Delete');
+          tb.append(h('tr', {}, h('td', { class: 'l' }, u.email), h('td', { class: 'l' }, u.role === 'admin' ? (u.full_name || '-') : name), h('td', {}, roleCell), h('td', {}, new Date(u.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })), h('td', {}, del)));
         }
         list.append(h('div', { class: 'tbl' }, tb));
       } catch (e) { list.textContent = 'Could not load the users: ' + errText(e); }
