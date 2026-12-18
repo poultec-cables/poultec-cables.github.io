@@ -232,6 +232,7 @@ td.ord{background:var(--out);color:#1d5e38}
   .utable td:nth-child(3),.utable td:nth-child(4),.utable td:nth-child(5){display:inline-block;width:auto;vertical-align:middle;margin-right:8px;color:var(--mut)}
 }
 .card.unsaved{border-color:#ead9a6;background:#fffdf5}
+.cutting td.warnc{color:var(--red);font-weight:600}
 
 #layout{--paper:#f4f2ec;--card:#fffefb;--ink:#1d2430;--muted:#5d6675;--line:#d6d2c6;--accent:#0f5f73;--accent-ink:#fff;--floor:#ece8dc;--wall:#2b3340;--tray:#c9c4b4;--ok:#2e7d32;--warn:#b3261e;--mono:ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
 #layout .leg .row{border-top:0;grid-template-columns:44px 1fr auto}
@@ -863,7 +864,7 @@ function showTip(e,o){
   if(parts&&ks.length){
     const route=parts.reduce((a,p)=>a+p[1],0);
     html+='<div class="l" style="margin-top:6px;border-top:1px solid rgba(255,255,255,.25);padding-top:5px"><b>Route</b></div>'+parts.map(p=>'<div class="l">'+esc(p[0])+' · '+fmt(p[1])+' m</div>').join('')+'<div class="l">= '+fmt(route)+' m</div>';
-    if(o.exact){const k=ks[0],ex=o.cab[k]-route;html+='<div class="l">+ allowance and extras · '+fmt(ex)+' m</div>'}
+    if(o.exact){const k=ks[0],ex=o.cab[k]-route;html+='<div class="l">+ left in the panel and at the item'+(o.chain||o.spanLen||o.line?', plus the run along the group or line':'')+' · '+fmt(ex)+' m</div>'}
     else html+='<div class="l" style="opacity:.75">Standard mode: the cable is the Excel rule'+(o.moved?' plus the route change ('+(o.delta>=0?'+':'')+fmt(o.delta)+' m)':'')+'.</div>';
   }
   if(o.movable)html+='<div class="l" style="opacity:.7">drag to move</div>';
@@ -1208,7 +1209,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   const LAST = 'poultec.lastproject.v2';       // last open project id
   const eq = SC.eq;
 
-  const state = { inputs: {}, auto: {}, offerFile: '', packs: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, mode: 'standard', opt: { hw: 10, rec: 30 } };
+  const state = { inputs: {}, auto: {}, offerFile: '', packs: {}, drums: {}, lists: JSON.parse(JSON.stringify(SC.DEFAULT_LISTS)), moves: {}, applied: false, mode: 'standard', opt: { hw: 10, rec: 30 } };
   let movedCount = 0;
   let tab = 'projects';
   const greyRules = [];   // {el, off(v)}
@@ -1221,7 +1222,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return { rows: [], sections: [], house: Object.assign({}, z), adjust: {}, site: Object.assign({}, z), siteRows: [], order: C.CABLES.map((c) => zeroRow(c, 'm')),
       trays: [zeroRow('Cable tray 20 cm', 'm'), zeroRow('Cable tray 10 cm', 'm'), zeroRow('Cable tray supports', 'pcs')], totals: {}, houses: 0, warnings: [], missing: [], status: status || 'Calculating...' };
   }
-  let base = emptyResult(), result = base, calcSeq = 0, calcFailed = false, exactMap = {};
+  let base = emptyResult(), result = base, calcSeq = 0, calcFailed = false, exactMap = {}, lastModel = null;
   async function recompute(fresh) {
     const my = ++calcSeq;
     try {
@@ -1229,6 +1230,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
       if (my !== calcSeq) return false;
       base = r.base;
       const M = LY.build({ inputs: state.inputs, rows: LY.rowsFor(base), total: baseTotal() }, state.opt, state.moves);
+      lastModel = M;
       movedCount = M.objs.filter((o) => o.moved).length;
       const dt = {}; for (const k in M.dt) if (Math.abs(M.dt[k]) > 1e-9) dt[k] = M.dt[k];
       if (state.mode === 'exact') {
@@ -1322,12 +1324,13 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     return saving;
   }
   function snapshot() {
-    return { inputs: state.inputs, packs: state.packs, auto: Object.keys(state.auto), offerFile: state.offerFile, layout: { moves: state.moves, applied: state.applied, mode: state.mode, opt: state.opt } };
+    return { inputs: state.inputs, packs: state.packs, drums: state.drums, auto: Object.keys(state.auto), offerFile: state.offerFile, layout: { moves: state.moves, applied: state.applied, mode: state.mode, opt: state.opt } };
   }
   function adopt(s) {
     state.inputs = {}; state.packs = {};
     for (const k in (s.inputs || {})) { const v = s.inputs[k]; if (typeof v === 'number' || typeof v === 'string') state.inputs[k] = v; }
     for (const k in (s.packs || {})) if (C.CABLES.includes(k) && Number(s.packs[k]) > 0) state.packs[k] = Number(s.packs[k]);
+    state.drums = {}; for (const k in (s.drums || {})) if (C.CABLES.includes(k) && Number(s.drums[k]) > 0) state.drums[k] = Math.round(Number(s.drums[k]));
     state.auto = {}; (Array.isArray(s.auto) ? s.auto : []).forEach((k) => { if (typeof k === 'string') state.auto[k] = true; });
     state.offerFile = typeof s.offerFile === 'string' ? s.offerFile : '';
     for (const k in state.moves) delete state.moves[k];
@@ -1449,6 +1452,101 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
         ord.filter((r) => r.orderQty > 0).map((r) => h('tr', {}, h('td', { class: 'l' }, r.item), h('td', {}, fmt(r.perHouse)), h('td', { class: 'ord' }, fmt(r.orderQty, 0)))),
         tr.filter((r) => r.orderQty > 0).map((r) => h('tr', {}, h('td', { class: 'l' }, r.item), h('td', {}, fmt(r.perHouse)), h('td', { class: 'ord' }, fmt(r.orderQty, 0) + (r.unit === 'pcs' ? ' pcs' : ''))))))));
     return box;
+  }
+
+  // ------------------------------------------------------------------ cutting list: every cable is one piece, packed on drums
+  // pieces per cable type for one house: exact items one by one, other rows split by their quantity
+  function piecesCount(r, k) {
+    const q = Math.max(1, Math.round(nz(r.qty))), sys = r.system, it = String(r.item);
+    if ((sys === 'Winches' || sys === 'Tunnel inlets') && k === '2G1') return 2;
+    if (sys === 'Ventilation') return /^Per Fan/.test(it) ? q : (/^Per Group/.test(it) && k === '4G2.5' && nz(r.qty) > 3 ? 2 : 1);
+    if (sys === 'Chimneys') return /^Per Fan/.test(it) ? q : 1;
+    if (sys === 'Wall fans' || sys === 'Recirculation' || sys === 'Heaters' || sys === 'Sensors' || sys === 'Lighting') return q;
+    if (sys === 'Feeding' && /^Feeding lines/.test(it)) return (k === '5G2.5' || k === '5G1.5') ? 1 : q;
+    if (sys === 'Feeding' && /^Cross/.test(it) && k === '4G1') return Math.max(1, Math.round(nz(state.inputs.feed_lines)));
+    return 1;
+  }
+  function cuttingList() {
+    const R = result, houses = Math.max(0, Math.round(nz(R.houses))), sites = Math.max(1, Math.round(nz(state.inputs.sites)) || 1);
+    const siteHouses = Math.max(1, Math.round(nz(state.inputs.site_houses)) || 1);
+    const ex = {}; (R.exact || []).forEach((x) => { ex[x.key] = x.cab; });
+    const objs = (state.mode === 'exact' && lastModel) ? lastModel.objs : [];
+    const per = {};   // cable -> [{len, label}] for one house
+    const put = (k, len, label) => { if (len > 1e-6) (per[k] = per[k] || []).push({ len, label }); };
+    for (const r of R.rows) {
+      for (const k of C.CABLES) {
+        if (!(r.cab[k] > 0)) continue;
+        const items = objs.filter((o) => o.src && o.src.s === r.system && o.src.i === r.item && ex[o.key] && ex[o.key][k] > 0);
+        if (items.length) {
+          items.forEach((o) => {
+            const m = ((r.system === 'Winches' || r.system === 'Tunnel inlets') && k === '2G1') || (r.system === 'Ventilation' && k === '4G2.5' && nz(r.qty) > 3) ? 2 : 1;
+            for (let j = 0; j < m; j++) put(k, ex[o.key][k] / m, o.ref + ' ' + o.name + (m > 1 ? ' (' + (j + 1) + '/' + m + ')' : ''));
+          });
+        } else {
+          const n = piecesCount(r, k);
+          for (let j = 0; j < n; j++) put(k, r.cab[k] / n, r.item + (n > 1 ? ' (' + (j + 1) + '/' + n + ')' : ''));
+        }
+      }
+    }
+    const out = [];
+    for (const o of R.order) {
+      const k = o.item, margin = nz(o.margin), drum = Math.max(1, nz(state.drums[k]) || nz(o.pack) || 100);
+      const pcs = [];
+      for (let hIdx = 1; hIdx <= houses; hIdx++) for (const p of (per[k] || [])) pcs.push({ len: p.len * (1 + margin), label: p.label, house: hIdx });
+      for (const sr of (R.siteRows || [])) {
+        const v = nz(sr.cab && sr.cab[k]); if (!(v > 0)) continue;
+        const n = /ACA/.test(sr.item) ? 2 * siteHouses : 1;
+        for (let sIdx = 1; sIdx <= sites; sIdx++) for (let j = 0; j < n; j++) pcs.push({ len: v / n * (1 + margin), label: sr.item + (n > 1 ? ' (' + (j + 1) + '/' + n + ')' : ''), house: 'site ' + sIdx });
+      }
+      if (!pcs.length) continue;
+      pcs.sort((a, b) => b.len - a.len);
+      const drums = [], long = [];
+      for (const p of pcs) {
+        if (p.len > drum + 1e-9) { long.push(p); continue; }
+        let d = drums.find((x) => x.left >= p.len - 1e-9);
+        if (!d) { d = { left: drum, pcs: [] }; drums.push(d); }
+        d.pcs.push(p); d.left -= p.len;
+      }
+      const need = pcs.reduce((a, p) => a + p.len, 0);
+      const longLen = long.reduce((a, p) => a + p.len, 0);
+      out.push({ k, drum, pieces: pcs.length, need, drums, long, longLen, buy: drums.length * drum + longLen, orderQty: nz(o.orderQty), left: drums.reduce((a, d) => a + d.left, 0) });
+    }
+    return out;
+  }
+  function cuttingView() {
+    const wrap = h('div', { class: 'cutting' });
+    const cl = cuttingList();
+    wrap.append(h('div', { class: 'printhead' }, h('h2', {}, 'Cutting list'), h('div', {}, (curProject() ? 'Project: ' + curProject().name : '') + (state.inputs.customer ? ' - ' + state.inputs.customer : ''))));
+    wrap.append(h('p', { class: 'hint' }, 'Every cable is one piece from the panel to its item and is never joined. The pieces (margin included, all houses) are packed on drums, longest first. Set the drum length you buy for each cable (it starts at the pack size of the Order page). ',
+      state.mode === 'exact' ? 'Lengths are exact from the layout, item by item.' : 'Lengths come from the standard rules, split by the number of items. Switch the Layout to "Exact from the layout" for real item lengths.'));
+    if (!cl.length) { wrap.append(h('div', { class: 'card' }, h('div', { class: 'body' }, 'No cables yet. Fill the inputs first.'))); return wrap; }
+    const t = h('table', {}, h('tr', {}, ['Cable', 'Drum (m)', 'Pieces', 'Cable needed (m)', 'Drums', 'To buy by cutting list (m)', 'Order page (m)', 'Left on the drums (m)'].map((x, i) => h('th', { class: i === 0 ? 'l' : '' }, x))));
+    let warn = 0, more = 0;
+    for (const c of cl) {
+      const nd = c.drums.length, diff = c.buy - c.orderQty;
+      if (c.long.length) warn++;
+      if (diff > 0.05) more++;
+      const dIn = h('input', { class: 'in', type: 'number', min: '1', step: '50', value: String(c.drum), style: 'width:84px', 'aria-label': 'Drum length for ' + c.k, disabled: readOnly() ? '' : false });
+      dIn.addEventListener('change', () => { const v = Math.round(nz(dIn.value)); if (v > 0) state.drums[c.k] = v; else delete state.drums[c.k]; queueSave(); renderMain(); });
+      t.append(h('tr', {}, h('td', { class: 'l' }, h('b', {}, c.k)), h('td', {}, dIn), h('td', {}, String(c.pieces)), h('td', {}, fmt(c.need)),
+        h('td', {}, String(nd) + (c.long.length ? ' + ' + c.long.length + ' long piece(s)' : '')), h('td', { class: 'ord' }, fmt(c.buy, 0)),
+        h('td', { class: diff > 0.05 ? 'warnc' : '' }, fmt(c.orderQty, 0)), h('td', {}, fmt(c.left))));
+    }
+    wrap.append(h('div', { class: 'card' }, h('div', { class: 'body' }, h('div', { class: 'tbl' }, t),
+      more ? h('p', { class: 'warn' }, more + ' cable type(s) need more meters than the Order page (marked in red), because pieces cannot be joined across drums.') : h('p', { class: 'hint' }, 'The Order page quantities are enough for these pieces.'),
+      warn ? h('p', { class: 'warn' }, warn + ' cable type(s) have pieces longer than one drum. Choose a longer drum, or buy these pieces cut to length (see below).') : null)));
+    for (const c of cl) {
+      const body = h('div', { class: 'body' });
+      if (c.long.length) body.append(h('p', { class: 'warn' }, 'Longer than one ' + fmt(c.drum, 0) + ' m drum: ' + c.long.map((p) => (typeof p.house === 'number' ? 'H' + p.house : p.house) + ' ' + p.label + ' ' + fmt(p.len) + ' m').join('; ') + '.'));
+      const tb = h('table', {}, h('tr', {}, ['Drum', 'Pieces (house - item - length)', 'Used (m)', 'Left (m)'].map((x, i) => h('th', { class: i === 1 ? 'l' : '' }, x))));
+      c.drums.forEach((d, i) => tb.append(h('tr', {}, h('td', {}, String(i + 1)),
+        h('td', { class: 'l' }, d.pcs.map((p) => (typeof p.house === 'number' ? 'H' + p.house : p.house) + ' - ' + p.label + ' - ' + fmt(p.len) + ' m').join(';  ')),
+        h('td', {}, fmt(c.drum - d.left)), h('td', {}, fmt(d.left)))));
+      body.append(h('div', { class: 'tbl' }, tb));
+      wrap.append(h('details', { class: 'card' }, h('summary', {}, c.k + '  ', h('span', { class: 'pill' }, c.drums.length + ' drum(s) of ' + fmt(c.drum, 0) + ' m, ' + c.pieces + ' pieces' + (c.long.length ? ', ' + c.long.length + ' longer than a drum' : ''))), body));
+    }
+    wrap.append(h('div', { class: 'noprint', style: 'margin-top:10px' }, h('button', { class: 'pbtn', onclick: () => window.print() }, 'Print the cutting list')));
+    return wrap;
   }
 
   function orderTable() {
@@ -1611,7 +1709,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     if (workTab && !p) main.append(banner(h('span', {}, 'This work is not saved in a project. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('projects'); } }, 'Open Projects'), ' to save it under a customer.')));
     if (tab !== 'projects' && p && readOnly()) main.append(banner(p.status === 'Approved' ? 'This project is approved by the admin. It is read-only.' : 'This project is locked by the admin. It is read-only.', 'lockb'));
     if (calcFailed && tab !== 'projects' && tab !== 'set') main.append(banner(result.status, 'errb'));
-    if (state.mode === 'exact' && (tab === 'order' || tab === 'dash' || tab === 'calc')) main.append(banner(h('span', {}, 'Cable lengths: ', h('b', {}, 'exact from the layout'), ' - each item has its own cable from its position. Change it on the Layout page.'), 'offerb'));
+    if (state.mode === 'exact' && (tab === 'order' || tab === 'dash' || tab === 'calc' || tab === 'cut')) main.append(banner(h('span', {}, 'Cable lengths: ', h('b', {}, 'exact from the layout'), ' - each item has its own cable from its position. Change it on the Layout page.'), 'offerb'));
     if (tab === 'dash') {
       formNode = buildForm();
       const side = h('div', { id: 'side' }, summary());
@@ -1620,6 +1718,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     } else if (tab === 'projects') main.append(projectsView());
     else if (tab === 'layout') { const root = h('div'); main.append(root); window.LayoutView.mount(root, layoutCtx); window.LayoutView.refreshApplied();
     } else if (tab === 'order') main.append(orderTable());
+    else if (tab === 'cut') main.append(cuttingView());
     else if (tab === 'calc') main.append(cableCalc());
     else if (tab === 'users') main.append(usersView());
     else main.append(settingsView());
@@ -1804,7 +1903,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
   function renderTabs() {
     const nav = document.getElementById('tabs');
     nav.textContent = '';
-    const tabs = [['projects', 'Projects'], ['dash', 'Dashboard'], ['layout', 'Layout'], ['order', 'Order']];
+    const tabs = [['projects', 'Projects'], ['dash', 'Dashboard'], ['layout', 'Layout'], ['order', 'Order'], ['cut', 'Cutting list']];
     if (isAdmin()) tabs.push(['calc', 'Cable calc'], ['set', 'Settings'], ['users', 'Users']);
     for (const [id, label] of tabs)
       nav.append(h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : false, onclick: () => { tab = id; menu(false); renderTabs(); renderMain(); window.scrollTo(0, 0); } }, label));
@@ -1831,7 +1930,7 @@ const SKELETON = "<div id=\"layout\">\n<div class=\"notice\" id=\"notice\" hidde
     calcTimer = setTimeout(() => recompute().then((ok) => {
       if (!ok) return;
       if (tab === 'dash') { refreshGrey(); const side = document.getElementById('side'); if (side) { side.textContent = ''; side.append(summary()); } }
-      else if (tab === 'order' || tab === 'calc' || (tab === 'layout' && rebuildForm)) renderMain();
+      else if (tab === 'order' || tab === 'cut' || tab === 'calc' || (tab === 'layout' && rebuildForm)) renderMain();
     }), 250);
     queueSave();
   }
