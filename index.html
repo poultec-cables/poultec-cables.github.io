@@ -620,7 +620,7 @@ function model(S,opt){
     add({sys:'water',icon:'meter',r,xm:N(I.wm_dist),out:'bottom',route:'drop',cab:r?r.c:{},name:'Water meter'});
   }
   const tot={c:S.total||{}};
-  return {objs,decos,L,W,P,total:tot.c};
+  return {objs,decos,L,W,P,H:N(I.eave),total:tot.c};
 }
 
 /* moves: { 'vent:V3': {x, y}, ... } in meters from the house start and from the left wall (the tray side) */
@@ -639,7 +639,9 @@ function applyMoves(M,moves){
   return M;
 }
 /* exact mode: what the server needs for each movable item (geometry only, no rules) */
-function routeOf(o,M){const p={xm:o.xm,ym:o.out==='bottom'?M.W+OUT_M:o.ym,route:o.route};return geoLen(p,M.P,M.L)}
+/* exact route: geoLen counts a 1.5 m drop; here the drop is the eave height of the house when it is filled in */
+const dropOf=M=>M.H>0?M.H:1.5;
+function routeOf(o,M){const p={xm:o.xm,ym:o.out==='bottom'?M.W+OUT_M:o.ym,route:o.route};return geoLen(p,M.P,M.L)-1.5+dropOf(M)}
 function exactItems(M){
   return M.objs.filter(o=>o.src&&!o.local&&!o.alarmOut).map(o=>({s:o.src.s,i:o.src.i,key:o.key,route:+routeOf(o,M).toFixed(3),
     chain:+(o.chain||0).toFixed(3),span:+(o.spanLen||0).toFixed(3),line:+(o.line||0).toFixed(3)}));
@@ -650,7 +652,7 @@ function rowsFor(result){
   return result.rows.map(r=>{const c={};for(const k in r.cab)if(Math.abs(r.cab[k])>1e-9)c[k]=r.cab[k];
     return {s:r.system,i:r.item,c,C:r.qty,D:r.dist,E:r.type}});
 }
-return {build,model,applyMoves,rowsFor,geoLen,routeOf,exactItems,CABLES,STYLE,SYS,REFP,OUT_M};
+return {build,model,applyMoves,rowsFor,geoLen,routeOf,dropOf,exactItems,CABLES,STYLE,SYS,REFP,OUT_M};
 });
 </script>
 <script>/* Layout tab of the dashboard: the house from above, drag items, cable lengths change with them.
@@ -849,8 +851,9 @@ let tip=null;
 function routeParts(o){
   const M=st.model;if(!M)return null;
   const y=o.out==='bottom'?M.W+Layout.OUT_M:o.ym,P=M.P,L=M.L;
-  if(o.route==='end')return [['Panel to the house start',P],['Main tray to the house end',L+1.5],['Across the end wall',y+1.5],['Back along to the item',L+1.5-o.xm]];
-  if(o.route==='drop')return [['Panel to the house start',P],['Along the main tray',o.xm],['Across from the tray (left wall)',y],['Drop to the item',1.5]];
+  const dr=Layout.dropOf(M),dl=M.H>0?'Drop to the item (eave height)':'Drop to the item (eave height not filled, 1.5 m used)';
+  if(o.route==='end')return [['Panel to the house start',P],['Main tray to the house end',L+1.5],['Across the end wall',y],['Back along to the item',L+1.5-o.xm],[dl,dr]];
+  if(o.route==='drop')return [['Panel to the house start',P],['Along the main tray',o.xm],['Across from the tray (left wall)',y],[dl,dr]];
   return null;
 }
 function showTip(e,o){
