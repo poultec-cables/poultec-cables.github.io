@@ -845,9 +845,26 @@ function applyFilter(){
 }
 
 let tip=null;
+/* how the route of one item is measured (meters), for the tooltip */
+function routeParts(o){
+  const M=st.model;if(!M)return null;
+  const y=o.out==='bottom'?M.W+Layout.OUT_M:o.ym,P=M.P,L=M.L;
+  if(o.route==='end')return [['Panel to the house start',P],['Main tray to the house end',L+1.5],['Across the end wall',y+1.5],['Back along to the item',L+1.5-o.xm]];
+  if(o.route==='drop')return [['Panel to the house start',P],['Along the main tray',o.xm],['Across from the tray (left wall)',y],['Drop to the item',1.5]];
+  return null;
+}
 function showTip(e,o){
   const ks=Object.keys(o.cab).filter(k=>o.cab[k]>0);
-  tip.innerHTML='<b>'+esc(o.ref)+' · '+esc(o.name)+'</b>'+(ks.length?ks.map(k=>'<div class="l">'+esc(k)+' · '+fmt(o.cab[k])+' m'+(o.moved||o.exact?' (standard '+fmt(o.cab0[k])+')':'')+'</div>').join('')+(o.movable?'<div class="l" style="opacity:.7">drag to move</div>':''):'<div class="l">no cable</div>');
+  let html='<b>'+esc(o.ref)+' · '+esc(o.name)+'</b>'+(ks.length?ks.map(k=>'<div class="l">'+esc(k)+' · <b>'+fmt(o.cab[k])+' m</b>'+(o.moved||o.exact?' (standard '+fmt(o.cab0[k])+')':'')+'</div>').join(''):'<div class="l">no cable</div>');
+  const parts=routeParts(o);
+  if(parts&&ks.length){
+    const route=parts.reduce((a,p)=>a+p[1],0);
+    html+='<div class="l" style="margin-top:6px;border-top:1px solid rgba(255,255,255,.25);padding-top:5px"><b>Route</b></div>'+parts.map(p=>'<div class="l">'+esc(p[0])+' · '+fmt(p[1])+' m</div>').join('')+'<div class="l">= '+fmt(route)+' m</div>';
+    if(o.exact){const k=ks[0],ex=o.cab[k]-route;html+='<div class="l">+ allowance and extras · '+fmt(ex)+' m</div>'}
+    else html+='<div class="l" style="opacity:.75">Standard mode: the cable is the Excel rule'+(o.moved?' plus the route change ('+(o.delta>=0?'+':'')+fmt(o.delta)+' m)':'')+'.</div>';
+  }
+  if(o.movable)html+='<div class="l" style="opacity:.7">drag to move</div>';
+  tip.innerHTML=html;
   tip.hidden=false;const w=tip.offsetWidth;tip.style.left=Math.min(innerWidth-w-8,e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';
 }
 function highlight(oi){
