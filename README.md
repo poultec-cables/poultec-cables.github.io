@@ -1,6 +1,6 @@
-# Poultec Cable Calculator
+# Cable Calculator
 
-Dashboard for the Poultec cable, cable tray and support order of broiler farms.
+Dashboard for the cable, cable tray and support order of poultry farms.
 
 Open: https://poultec-cables.github.io/
 
